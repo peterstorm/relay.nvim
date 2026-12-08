@@ -92,6 +92,28 @@ function M.process_cwd(pid)
   return nil
 end
 
+---Every pid in a process's tree, itself included (breadth-first, five levels).
+---@param pid integer
+---@return table<integer, true>
+function M.tree_pids(pid)
+  local set, queue = {}, { pid }
+  for _ = 1, 5 do
+    local next_level = {}
+    for _, p in ipairs(queue) do
+      set[p] = true
+      local ok, children = pcall(vim.api.nvim_get_proc_children, p)
+      if ok then
+        vim.list_extend(next_level, children)
+      end
+    end
+    if #next_level == 0 then
+      break
+    end
+    queue = next_level
+  end
+  return set
+end
+
 ---Process names in a job's tree (breadth-first, bounded), and the cwd of the first process
 ---named in `wanted`.
 ---@param pid integer
