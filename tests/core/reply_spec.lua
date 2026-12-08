@@ -1,10 +1,11 @@
 local reply = require("relay.core.reply")
 
 local wire = fixture("replies-v1.json")
+local T = 1765190000000 -- a 13-digit epoch time, as reply files carry
 
 ---A parsed reply, from a record's fields over sensible defaults.
 local function r(over)
-  local d = vim.tbl_extend("force", { v = 1, agent = "claude", session = "claude-s", at = 1000, cwd = "/p", text = "t" }, over or {})
+  local d = vim.tbl_extend("force", { v = 1, agent = "claude", session = "claude-s", at = T, cwd = "/p", text = "t" }, over or {})
   local parsed = reply.parse((over and over.name) or "f.json", d)
   assert(parsed.ok, parsed.error)
   return parsed.value
@@ -36,20 +37,20 @@ end)
 
 describe("reply.parse limits", function()
   it("takes text up to the byte limit and refuses one byte more", function()
-    truthy(reply.parse("f", { v = 1, agent = "claude", session = "s", at = 1, cwd = "/p", text = ("x"):rep(reply.MAX_TEXT_BYTES) }).ok)
-    eq(false, reply.parse("f", { v = 1, agent = "claude", session = "s", at = 1, cwd = "/p", text = ("x"):rep(reply.MAX_TEXT_BYTES + 1) }).ok)
+    truthy(reply.parse("f", { v = 1, agent = "claude", session = "s", at = T, cwd = "/p", text = ("x"):rep(reply.MAX_TEXT_BYTES) }).ok)
+    eq(false, reply.parse("f", { v = 1, agent = "claude", session = "s", at = T, cwd = "/p", text = ("x"):rep(reply.MAX_TEXT_BYTES + 1) }).ok)
   end)
 
   it("counts bytes, not characters", function()
     local text = ("漢"):rep(math.floor(reply.MAX_TEXT_BYTES / 3) + 1)
-    eq(false, reply.parse("f", { v = 1, agent = "claude", session = "s", at = 1, cwd = "/p", text = text }).ok)
+    eq(false, reply.parse("f", { v = 1, agent = "claude", session = "s", at = T, cwd = "/p", text = text }).ok)
   end)
 
   it("never throws, whatever it is given (property)", function()
     local values = { 1, 0, -1, 1.5, "", "x", "/p", true, {}, { 1 }, { a = 1 }, vim.NIL }
     local keys = { "v", "agent", "session", "at", "cwd", "text", "prompt", "socket", "tmuxPane", "nvim", "pids", "aborted" }
     property(300, function(rand)
-      local d = { v = 1, agent = rand(2) == 1 and "pi" or "claude", session = "s", at = 5, cwd = "/p", text = "t" }
+      local d = { v = 1, agent = rand(2) == 1 and "pi" or "claude", session = "s", at = T, cwd = "/p", text = "t" }
       for _ = 1, rand(4) do
         d[keys[rand(#keys)]] = values[rand(#values)]
       end
@@ -95,6 +96,21 @@ describe("reply.belongs", function()
   end)
 end)
 
+describe("reply.answers", function()
+  local function at(t)
+    return { at = t }
+  end
+
+  it("is true when the pin is still the send's target and a reply is from after the send", function()
+    local armed = { key = "term:1", since = T }
+    eq(true, reply.answers(armed, "term:1", { at(T - 5), at(T) }))
+    eq(false, reply.answers(armed, "term:1", { at(T - 5) }), "only replies from before the send")
+    eq(false, reply.answers(armed, "term:2", { at(T + 5) }), "re-pinned since the send")
+    eq(false, reply.answers(nil, "term:1", { at(T + 5) }), "no send")
+    eq(false, reply.answers(armed, "term:1", {}))
+  end)
+end)
+
 describe("reply.expired", function()
   local day = 24 * 60 * 60 * 1000
   it("expires after keep_days, not at it", function()
@@ -105,13 +121,13 @@ end)
 
 describe("reply.render", function()
   local clock = function(at)
-    return "t" .. at
+    return "t" .. (at - T) -- times relative to T keep the expectations short
   end
 
   it("renders oldest first, each a section with its prompt quoted", function()
     local lines, sections = reply.render({
-      r({ at = 2, name = "b", text = "second" }),
-      r({ at = 1, name = "a", prompt = "Explain this\n\nsrc/a.lua:1-2", text = "first\nanswer" }),
+      r({ at = T + 2, name = "b", text = "second" }),
+      r({ at = T + 1, name = "a", prompt = "Explain this\n\nsrc/a.lua:1-2", text = "first\nanswer" }),
     }, clock)
     eq({
       "## claude · t1",
@@ -137,7 +153,7 @@ describe("reply.render", function()
 
   it("marks stopped and truncated replies, and shortens long prompts", function()
     local lines = reply.render({ r({ aborted = true, truncated = true, prompt = "1\n2\n3\n4\n5\n6" }) }, clock)
-    eq("## claude · t1000 · stopped · truncated", lines[1])
+    eq("## claude · t0 · stopped · truncated", lines[1])
     eq({ "> 1", "> 2", "> 3", "> 4", "> … (2 more lines)" }, vim.list_slice(lines, 3, 7))
   end)
 
@@ -145,7 +161,7 @@ describe("reply.render", function()
     property(100, function(rand)
       local list = {}
       for i = 1, rand(6) do
-        list[i] = r({ at = rand(5), name = "n" .. i, text = ("x\n"):rep(rand(3)) .. "y", prompt = rand(2) == 1 and "q" or nil })
+        list[i] = r({ at = T + rand(5), name = "n" .. i, text = ("x\n"):rep(rand(3)) .. "y", prompt = rand(2) == 1 and "q" or nil })
       end
       return list
     end, function(list)

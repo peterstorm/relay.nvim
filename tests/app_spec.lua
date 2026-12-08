@@ -463,6 +463,99 @@ describe("app replies", function()
     eq("b", w.app.last_reply({ transport = "nvim-term", bufnr = 1 }).name)
     eq(nil, w.app.last_reply({ transport = "nvim-term", bufnr = 2 }))
   end)
+
+  ---n replies from terminal 1, named r001…, at 10, 20, …
+  local function many(n, first)
+    local list = {}
+    for i = first or 1, (first or 1) + n - 1 do
+      list[#list + 1] = term_reply(("r%03d"):format(i), i * 10)
+    end
+    return list
+  end
+
+  local function names(list)
+    return vim.tbl_map(function(r)
+      return r.name
+    end, list)
+  end
+
+  it("remembers the newest 500 replies, and forgets the names of those it dropped", function()
+    local w = world({ pin = "term:9" })
+    w.app.on_replies(many(505))
+    local heard = names(w.app.replies())
+    eq(500, #heard)
+    eq({ "r006", "r505" }, { heard[1], heard[500] })
+    w.app.on_replies({ term_reply("r001", 10) }) -- heard again: older than everything kept, so dropped again
+    eq("r006", w.app.replies()[1].name)
+    w.app.on_replies(many(1, 506))
+    eq({ 500, "r007", "r506" }, { #w.app.replies(), w.app.replies()[1].name, w.app.replies()[500].name })
+  end)
+
+  it("shows a session's newest 50 replies in its view", function()
+    local w = world({ pin = "term:1" })
+    w.app.toggle_replies()
+    w.app.on_replies(many(60))
+    eq(50, #w.rendered[1].sections)
+    eq("## claude · t110", w.rendered[1].lines[1], "the oldest shown is the 11th")
+  end)
+
+  it("opens the view of the tab that sent, even when another tab is current by the time it is delivered", function()
+    local w = world()
+    w.extra_tabs = { { tab = 2 } }
+    w.app.send({ ref("a.lua") }, { delivery = "submit" })
+    w.tab = 2
+    w.answer(result.ok())
+    w.app.on_replies({ term_reply("r1", 2000) })
+    eq({ focus = false }, w.open[1])
+    eq(nil, w.open[2])
+  end)
+
+  it("forgets a send whose tab closed, so a new tab with the same number does not open on its answer", function()
+    local w = world({ pin = "term:9" })
+    w.extra_tabs = { { tab = 2, pin = "term:1" } }
+    w.tab = 2
+    delivered(w)
+    w.extra_tabs = {}
+    w.app.on_replies({ term_reply("unrelated", 1500, { pids = { 1 } }) })
+    w.extra_tabs = { { tab = 2, pin = "term:1" } }
+    w.app.on_replies({ term_reply("r1", 2000) })
+    eq(nil, w.open[2])
+  end)
+
+  it("does not open for a session the tab was re-pinned to after the send", function()
+    local w = world({ terminals = { 1, 2 }, pin = "term:1" })
+    w.ports.reply_context = function(key)
+      return { servername = "/srv", term_pids = key == "term:2" and { [600] = true } or { [500] = true } }
+    end
+    delivered(w)
+    w.pin = "term:2"
+    w.app.on_replies({ term_reply("r1", 2000, { pids = { 600 } }) })
+    eq(nil, w.open[1])
+    eq(0, #vim.tbl_filter(function(n)
+      return n.msg:find("replied", 1, true) ~= nil
+    end, w.notes))
+  end)
+
+  it("reports, and opens nothing, when the view has no session to show", function()
+    local w = world({ terminals = {} })
+    w.app.toggle_replies()
+    eq(nil, w.open[1])
+    eq(1, w.errors())
+  end)
+
+  it("finds the terminal replies to this Neovim that no tab claims", function()
+    local w = world({ pin = "term:1" })
+    local tmux = term_reply("tmux", 4000, { pane = "%3" })
+    tmux.nvim, tmux.pids = nil, nil
+    w.app.on_replies({
+      term_reply("claimed", 1000),
+      term_reply("stray", 2000, { pids = { 1 } }),
+      term_reply("other-nvim", 3000, { nvim = "/elsewhere", pids = { 1 } }),
+      tmux,
+    })
+    eq({ "stray" }, names(w.app.stray("/srv")))
+    eq({}, w.app.stray("/nobody"))
+  end)
 end)
 
 describe("app basket actions", function()

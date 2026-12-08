@@ -97,7 +97,10 @@ When a turn sent from a tab finishes, its answer opens in a markdown split on
 the right of that tab without taking the cursor: the question quoted, then the
 answer. The view follows the tab's pinned session, including turns typed in
 the agent itself, and stays on the newest answer unless the cursor is above
-it. With `replies.auto_open = false` a notification is shown instead.
+it. With `replies.auto_open = false` a notification is shown instead. With
+`replies.layout = "float"` the view is a centred float; a float belongs to the
+current tab, so an answer for a tab in the background opens its float when you
+enter that tab.
 
 In the view:
   q       close it
@@ -108,7 +111,10 @@ Agents write one file per finished turn into the registry directory, and
 Neovim watches it (docs/replies.md). Pi's nvim-relay extension writes them;
 Claude Code needs the nvim-relay-reply hook on Stop and UserPromptSubmit.
 Nothing is written unless a Neovim is listening. |:checkhealth| relay shows the
-listener, skipped files, and whether the Claude hook is installed.
+listener and the directory watcher (with why it stopped, if it did; replies
+then arrive when Neovim regains focus), skipped files with the reason for
+each, Claude replies from this Neovim's terminals that no tab is pinned to,
+and whether the Claude hook is installed.
 
 ==============================================================================
 5. PICKERS                                                    *relay-pickers*
@@ -118,7 +124,9 @@ Telescope's: sessions with a preview of their live screen and last answer, a
 dropdown of questions where typing narrows the presets and <CR> sends the typed
 text when nothing matches (<M-CR> always sends it), the basket with each item's
 code, and the reply history. `ui.picker = "native"` keeps |vim.ui.select()|
-and the quickfix list.
+and the quickfix list. The choice is made when the first picker opens, not at
+setup, so a lazy-loaded telescope.nvim is used once it can be loaded, and
+requiring relay never loads it. |:checkhealth| relay says which it is.
 
 ==============================================================================
 6. CONFIGURATION                                               *relay-config*
@@ -167,9 +175,22 @@ relay.status()                                                *relay.status()*
     "relay N" while the basket holds N items, "" otherwise; for a statusline.
 
 relay.replies()                                              *relay.replies()*
-    Every reply heard this session, oldest first. Each is a table with
-    `agent`, `session`, `at` (ms), `cwd`, `text`, and optionally `prompt`,
-    `aborted`, `truncated`.
+    Every reply heard this session (the newest 500), oldest first. Each is a
+    table with, always:
+      `name`       the reply's file name, its identity
+      `agent`      "pi" or "claude"
+      `session`    `pi-<pid>` or `claude-<session_id>`
+      `at`         when the turn finished, milliseconds since the epoch
+      `cwd`        the agent's directory
+      `text`       the final answer
+      `aborted`    boolean: the turn was interrupted
+      `truncated`  boolean: `text` or `prompt` was cut to its limit
+    and, when the agent sent them:
+      `prompt`     the question that started the turn
+      `socket`     Pi: the session's socket
+      `pane`       the agent's tmux pane (`%N`; `tmuxPane` on the wire)
+      `nvim`       Claude in a Neovim terminal: that Neovim's |v:servername|
+      `pids`       Claude in a Neovim terminal: the hook's process ancestry
 
 relay.toggle_replies()                                *relay.toggle_replies()*
     As |:RelayReplies|.

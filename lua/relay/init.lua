@@ -53,26 +53,56 @@ local function clock(at)
   return os.date("%Y%m%d", secs) == os.date("%Y%m%d") and os.date("%H:%M", secs) or os.date("%b %d %H:%M", secs)
 end
 
----@type "telescope"|"native"
-local picker_backend = "native"
+---@type "telescope"|"native"|nil nil until the first picker opens
+local picker_backend
 
----The picker backend the config asks for: Telescope when wanted and installed.
+---@param config relay.Config
+---@return "telescope"|"native"
+local function wanted_backend(config)
+  local want = config.ui.picker
+  if want == "telescope" or (want == "auto" and require("relay.shell.pickers_telescope").available()) then
+    return "telescope"
+  end
+  return "native"
+end
+
+---@type relay.Config the config of the live app, for :checkhealth
+local live_config = vim.deepcopy(M.defaults)
+
+---The picker ports for `config`. The backend is chosen when the first picker opens, not at
+---setup: a lazy-loaded telescope.nvim is loadable by then, and requiring relay never loads it.
 ---@param config relay.Config
 ---@return table
 local function pickers(config)
-  local telescope = require("relay.shell.pickers_telescope")
-  local want = config.ui.picker
-  if want == "telescope" or (want == "auto" and telescope.available()) then
-    picker_backend = "telescope"
-    return telescope.new(config, clock)
+  local chosen
+  local function backend()
+    if chosen then
+      return chosen
+    end
+    if wanted_backend(config) == "telescope" then
+      picker_backend, chosen = "telescope", require("relay.shell.pickers_telescope").new(config, clock)
+    else
+      local native = require("relay.shell.ui")
+      picker_backend, chosen = "native", {
+        pick_target = native.pick_target,
+        ask_question = native.ask_question,
+        show_basket = native.show_basket,
+        pick_reply = native.pick_reply(clock),
+      }
+    end
+    return chosen
   end
-  picker_backend = "native"
-  local native = require("relay.shell.ui")
+  local function port(name)
+    return function(...)
+      return backend()[name](...)
+    end
+  end
+  picker_backend = nil
   return {
-    pick_target = native.pick_target,
-    ask_question = native.ask_question,
-    show_basket = native.show_basket,
-    pick_reply = native.pick_reply(clock),
+    pick_target = port("pick_target"),
+    ask_question = port("ask_question"),
+    show_basket = port("show_basket"),
+    pick_reply = port("pick_reply"),
   }
 end
 
@@ -111,7 +141,8 @@ local function real_ports(config)
     tab = vim.api.nvim_get_current_tabpage,
     view = view,
     reply_context = function(key)
-      local bufnr = tonumber(key:match("^term:(%d+)$"))
+      local k = require("relay.core.discover").parse_key(key)
+      local bufnr = k and k.kind == "term" and k.bufnr or nil
       local job = bufnr and vim.api.nvim_buf_is_valid(bufnr) and vim.b[bufnr].terminal_job_pid
       return {
         servername = vim.v.servername,
@@ -211,15 +242,25 @@ function M.replies()
 end
 
 ---The reply source's state, for :checkhealth; nil when replies are off.
----@return { listener: string, watching: boolean, error: string?, skipped: string[] }?
+---@return relay.ReplySourceState?
 function M.replies_state()
   return source and source.state() or nil
 end
 
----The picker backend in use, for :checkhealth.
----@return "telescope"|"native"
+---Claude replies from this Neovim's terminals that no tab's pin claims, for :checkhealth.
+---@return relay.Reply[]
+function M.stray_replies()
+  return app.stray(vim.v.servername)
+end
+
+---The picker backend, for :checkhealth: the one in use, else the one the first picker will
+---choose, and whether it has been chosen yet.
+---@return "telescope"|"native" backend, boolean chosen
 function M.picker_backend()
-  return picker_backend
+  if picker_backend then
+    return picker_backend, true
+  end
+  return wanted_backend(live_config), false
 end
 
 ---@param cmd table nvim_create_user_command callback argument
@@ -318,6 +359,11 @@ local function listen(config)
   }, function(list)
     app.on_replies(list)
   end)
+  local err = source.state().error
+  if err then
+    -- Without a listener file no agent writes replies here, so say why once, now.
+    vim.notify("relay: not listening for replies: " .. err .. " (:checkhealth relay)", vim.log.levels.WARN)
+  end
   vim.api.nvim_create_autocmd("FocusGained", {
     group = group,
     callback = function()
@@ -336,12 +382,19 @@ local function listen(config)
       require("relay.shell.reply_view").forget_closed()
     end,
   })
+  vim.api.nvim_create_autocmd("TabEnter", {
+    group = group,
+    callback = function()
+      require("relay.shell.reply_view").open_pending()
+    end,
+  })
 end
 
 ---@param opts relay.Config?
 function M.setup(opts)
   local config = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), opts or {})
   local carried = app.replies()
+  live_config = config
   app = App.new(config, real_ports(config), app.basket())
   app.on_replies(carried)
   commands()

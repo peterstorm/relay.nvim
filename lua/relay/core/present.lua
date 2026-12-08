@@ -1,5 +1,5 @@
--- What pickers show: one-line labels and preview text for targets, basket items and
--- replies. Pure, and shared by the Telescope and native pickers.
+-- What pickers show: one-line labels for basket items and replies, a target's preview, and
+-- the tail of a session's screen. Pure, and shared by the Telescope and native pickers.
 
 local reply = require("relay.core.reply")
 
@@ -15,11 +15,18 @@ local function tilde(path, home)
   return path
 end
 
+---Where an item comes from: `a.lua:3-9`, `a.lua:3`, or a text item's origin.
 ---@param it relay.Item
 ---@return string
 local function where(it)
-  local range = it.range and (it.range.first == it.range.last and (":" .. it.range.first) or (":%d-%d"):format(it.range.first, it.range.last)) or ""
-  return (it.kind == "ref" and it.path or it.origin) .. range
+  local base = it.kind == "ref" and it.path or it.origin
+  local r = it.range
+  if r == nil then
+    return base
+  elseif r.first == r.last then
+    return ("%s:%d"):format(base, r.first)
+  end
+  return ("%s:%d-%d"):format(base, r.first, r.last)
 end
 
 ---One basket line: `[2] src/a.lua:3-9` for a reference, `[3] scratch · lua · first line` for text.
@@ -44,7 +51,8 @@ function M.reply_line(r, clock, home)
   return ("%s  %-6s  %s  %s"):format(clock(r.at), r.agent, tilde(r.cwd, home), reply.headline(r))
 end
 
----The heading of a target's preview: what it is, and the start of its last answer.
+---A target's preview: what it is (transport, cwd, pane, pid) and, when it has one, its last
+---reply in full. The Telescope picker appends the session's screen below.
 ---@param target relay.Target
 ---@param last relay.Reply?
 ---@param clock fun(at: integer): string

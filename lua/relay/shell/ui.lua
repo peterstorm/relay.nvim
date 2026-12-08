@@ -1,5 +1,6 @@
--- The native pickers: vim.ui.select / vim.ui.input and quickfix. Used when Telescope is not
--- installed (or ui.picker = "native"); relay.shell.pickers_telescope is the richer twin.
+-- The native pickers: vim.ui.select / vim.ui.input and quickfix. Used when telescope.nvim
+-- cannot be loaded as the first picker opens (or ui.picker = "native");
+-- relay.shell.pickers_telescope is the richer twin, with previews.
 
 local present = require("relay.core.present")
 
@@ -11,7 +12,7 @@ local NONE = "(no question)"
 ---@param options relay.Target[]
 ---@param prompt string
 ---@param cb fun(target: relay.Target?) nil when dismissed
-function M.pick_target(options, prompt, cb, _)
+function M.pick_target(options, prompt, cb)
   vim.ui.select(options, {
     prompt = prompt,
     format_item = function(t)
@@ -43,7 +44,7 @@ end
 
 ---The basket as a quickfix list: refs jump to their lines, text items show their origin.
 ---@param basket relay.Basket
-function M.show_basket(basket, _)
+function M.show_basket(basket)
   local entries = {}
   for i, it in ipairs(basket.items) do
     local line = present.basket_line(i, it, vim.env.HOME)

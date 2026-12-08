@@ -24,6 +24,8 @@
 ---@field servername string? this Neovim's v:servername
 ---@field term_pids table<integer, true>? pids in the pinned terminal's job tree
 
+local discover = require("relay.core.discover")
+
 local M = {}
 
 M.MAX_TEXT_BYTES = 262144
@@ -48,8 +50,29 @@ local function is_int(n)
   return type(n) == "number" and n == math.floor(n) and n > 0 and n < 2 ^ 53
 end
 
+---Milliseconds since the epoch with exactly 13 digits: what a reply file name can carry.
+local function is_epoch_ms(n)
+  return is_int(n) and n >= 1e12 and n < 1e13
+end
+
 local function optional(v, check)
   return v == nil or check(v)
+end
+
+local function is_bool(b)
+  return type(b) == "boolean"
+end
+
+local function is_prompt(p)
+  return type(p) == "string" and #p <= M.MAX_PROMPT_BYTES
+end
+
+local function is_pane(p)
+  return type(p) == "string" and p:match("^%%%d+$") ~= nil
+end
+
+local function is_nvim(s)
+  return type(s) == "string" and s ~= ""
 end
 
 local function is_pids(list)
@@ -77,25 +100,17 @@ function M.parse(name, d)
     return bad("unknown agent " .. tostring(d.agent))
   elseif not is_session(d.session) then
     return bad("bad session")
-  elseif not is_int(d.at) then
-    return bad("at must be a positive integer")
+  elseif not is_epoch_ms(d.at) then
+    return bad("at must be milliseconds since the epoch (13 digits)")
   elseif not is_abs(d.cwd) then
     return bad("cwd must be absolute")
   elseif type(d.text) ~= "string" or vim.trim(d.text) == "" or #d.text > M.MAX_TEXT_BYTES then
     return bad("text must be non-blank and at most " .. M.MAX_TEXT_BYTES .. " bytes")
-  elseif not optional(d.prompt, function(p)
-    return type(p) == "string" and #p <= M.MAX_PROMPT_BYTES
-  end) then
+  elseif not optional(d.prompt, is_prompt) then
     return bad("bad prompt")
-  elseif not optional(d.tmuxPane, function(p)
-    return type(p) == "string" and p:match("^%%%d+$") ~= nil
-  end) then
+  elseif not optional(d.tmuxPane, is_pane) then
     return bad("tmuxPane must be %N")
-  elseif not optional(d.aborted, function(b)
-    return type(b) == "boolean"
-  end) or not optional(d.truncated, function(b)
-    return type(b) == "boolean"
-  end) then
+  elseif not optional(d.aborted, is_bool) or not optional(d.truncated, is_bool) then
     return bad("aborted and truncated must be booleans")
   end
   if d.agent == "pi" then
@@ -107,9 +122,7 @@ function M.parse(name, d)
   else
     if d.socket ~= nil then
       return bad("socket is pi-only")
-    elseif not optional(d.nvim, function(s)
-      return type(s) == "string" and s ~= ""
-    end) or not optional(d.pids, is_pids) then
+    elseif not optional(d.nvim, is_nvim) or not optional(d.pids, is_pids) then
       return bad("bad nvim or pids")
     end
   end
@@ -137,12 +150,8 @@ end
 ---@param file string
 ---@return { session: string, at: integer }?
 function M.name_info(file)
-  local session, at = file:match("^([%w_-]+)%.(%d%d%d%d%d%d%d%d%d%d%d%d%d)%.[%l%d]+%.json$")
-  if session == nil or #session > MAX_SESSION then
-    return nil
-  end
-  local nonce = file:match("%.([^.]+)%.json$")
-  if #nonce > 16 then
+  local session, at, nonce = file:match("^([%w_-]+)%.(%d%d%d%d%d%d%d%d%d%d%d%d%d)%.([%l%d]+)%.json$")
+  if session == nil or #session > MAX_SESSION or #nonce > 16 then
     return nil
   end
   return { session = session, at = tonumber(at) }
@@ -154,15 +163,14 @@ end
 ---@param ctx relay.ReplyContext
 ---@return boolean
 function M.belongs(r, key, ctx)
-  if key == nil then
+  local k = discover.parse_key(key)
+  if k == nil then
     return false
-  end
-  local kind, rest = key:match("^(%a+):(.+)$")
-  if kind == "pi" then
-    return r.agent == "pi" and r.socket == rest
-  elseif kind == "tmux" then
-    return r.agent == "claude" and r.nvim == nil and r.pane == rest
-  elseif kind == "term" then
+  elseif k.kind == "pi" then
+    return r.agent == "pi" and r.socket == k.socket
+  elseif k.kind == "tmux" then
+    return r.agent == "claude" and r.nvim == nil and r.pane == k.pane
+  elseif k.kind == "term" then
     if r.agent ~= "claude" or r.nvim == nil or r.nvim ~= ctx.servername or not ctx.term_pids then
       return false
     end
@@ -170,6 +178,29 @@ function M.belongs(r, key, ctx)
       if ctx.term_pids[pid] then
         return true
       end
+    end
+  end
+  return false
+end
+
+---A tab armed by a send, waiting for that send's answer.
+---@class relay.Armed
+---@field key string the target the send went to
+---@field since integer when the send started, milliseconds
+
+---Whether `mine` (new replies that belong to the tab's pinned `key`) answer the tab's armed
+---send: the pin is still the target the send went to, and a reply is from after the send.
+---@param armed relay.Armed?
+---@param key string
+---@param mine relay.Reply[]
+---@return boolean
+function M.answers(armed, key, mine)
+  if armed == nil or armed.key ~= key then
+    return false
+  end
+  for _, r in ipairs(mine) do
+    if r.at >= armed.since then
+      return true
     end
   end
   return false
@@ -197,12 +228,19 @@ function M.chronological(replies)
   return out
 end
 
----The first line of a reply's prompt, for one-line labels.
+---A reply's prompt, trimmed, or nil when it has none worth showing.
+---@param r relay.Reply
+---@return string?
+local function prompt_of(r)
+  local p = r.prompt and vim.trim(r.prompt)
+  return p ~= "" and p or nil
+end
+
+---The first line of a reply's prompt (else of its answer), for one-line labels.
 ---@param r relay.Reply
 ---@return string
 function M.headline(r)
-  local source = r.prompt and vim.trim(r.prompt) ~= "" and r.prompt or r.text
-  return vim.trim(source):match("^[^\n]*")
+  return (prompt_of(r) or vim.trim(r.text)):match("^[^\n]*")
 end
 
 ---@class relay.ReplySection
@@ -221,8 +259,9 @@ function M.render(replies, clock)
     local marks = (r.aborted and " · stopped" or "") .. (r.truncated and " · truncated" or "")
     lines[#lines + 1] = ("## %s · %s%s"):format(r.agent, clock(r.at), marks)
     lines[#lines + 1] = ""
-    if r.prompt and vim.trim(r.prompt) ~= "" then
-      local prompt = vim.split(vim.trim(r.prompt), "\n", { plain = true })
+    local asked = prompt_of(r)
+    if asked then
+      local prompt = vim.split(asked, "\n", { plain = true })
       for i = 1, math.min(#prompt, PROMPT_LINES) do
         lines[#lines + 1] = prompt[i] == "" and ">" or "> " .. prompt[i]
       end

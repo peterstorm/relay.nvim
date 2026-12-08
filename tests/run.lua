@@ -8,9 +8,9 @@ vim.cmd("filetype on") -- `nvim -l` skips it; real editors have it
 
 -- Hermetic: no plugins from this machine's data directory (site/, pack/), only the
 -- optional ones below.
-local data = vim.fn.stdpath("data")
+local data = vim.fn.stdpath("data") .. "/"
 vim.opt.rtp = vim.tbl_filter(function(p)
-  return not vim.startswith(p, data)
+  return p == root or not vim.startswith(p .. "/", data) -- keep this checkout wherever it lives
 end, vim.opt.rtp:get())
 vim.opt.packpath = {}
 

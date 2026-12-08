@@ -41,7 +41,11 @@ describe("replies from the real Pi extension", function()
     local got = {}
     local source
     local ok, e = pcall(function()
-      eq({ "no-listener" }, publish(registry, { { agent = "pi", session = "pi-1", at = 1, cwd = "/p", socket = "/s", text = "x" } }))
+      eq({ "no-listener" }, publish(registry, { { agent = "pi", session = "pi-1", at = 1765190000000, cwd = "/p", socket = "/s", text = "x" } }))
+      -- Both sides refuse a time a file name cannot carry, in the same words.
+      local early = { v = 1, agent = "pi", session = "pi-1", at = 1, cwd = "/p", socket = "/s", text = "x" }
+      local refused = reply.parse("pi-1.1765190000000.a.json", early)
+      eq({ refused.error }, publish(registry, { early }))
 
       source = replies.start({ cwd = "/p", keep_days = 7, now = function()
         return 1765190000000

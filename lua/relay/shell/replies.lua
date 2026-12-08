@@ -57,6 +57,15 @@ local function write_atomically(path, content)
   return nil
 end
 
+---The names in the replies directory; none when it does not exist.
+---@return fun(): string?
+local function files()
+  local handle = vim.uv.fs_scandir(M.dir())
+  return function()
+    return handle and (vim.uv.fs_scandir_next(handle)) or nil
+  end
+end
+
 ---Read and parse one reply file.
 ---@param file string a name in M.dir()
 ---@return relay.ReplyParse
@@ -77,30 +86,23 @@ end
 
 ---@class relay.ReplyScan
 ---@field replies relay.Reply[] newly read, in no particular order
----@field skipped string[] names of reply files that did not parse
+---@field skipped string[] "<name>: <why>" for each reply file that did not parse
 
----Every reply file whose name is not in `seen`. Each name is read at most once: it goes into
----`seen` whether or not it parsed.
+---Every reply file whose name is not in `seen`. A file is read once: it goes into `seen` once
+---it parsed or was refused, and only one that could not be opened is tried again next scan.
 ---@param seen table<string, true>
 ---@return relay.ReplyScan
 function M.scan(seen)
   local out = { replies = {}, skipped = {} }
-  local handle = vim.uv.fs_scandir(M.dir())
-  if not handle then
-    return out
-  end
-  while true do
-    local name = vim.uv.fs_scandir_next(handle)
-    if name == nil then
-      break
-    end
+  for name in files() do
     if not seen[name] and reply.name_info(name) then
-      seen[name] = true
       local parsed = M.read(name)
       if parsed.ok then
+        seen[name] = true
         out.replies[#out.replies + 1] = parsed.value
-      else
-        out.skipped[#out.skipped + 1] = name
+      elseif parsed.error ~= "unreadable" then
+        seen[name] = true
+        out.skipped[#out.skipped + 1] = name .. ": " .. parsed.error
       end
     end
   end
@@ -113,12 +115,7 @@ end
 ---@return integer
 function M.prune(now, keep_days)
   local removed = 0
-  local handle = vim.uv.fs_scandir(M.dir())
-  while handle do
-    local name = vim.uv.fs_scandir_next(handle)
-    if name == nil then
-      break
-    end
+  for name in files() do
     local info = reply.name_info(name)
     if info and reply.expired(info.at, now, keep_days) and vim.uv.fs_unlink(M.dir() .. "/" .. name) then
       removed = removed + 1
@@ -130,7 +127,14 @@ end
 ---@class relay.ReplySource
 ---@field stop fun()
 ---@field scan fun() read anything new now
----@field state fun(): { listener: string, watching: boolean, error: string?, skipped: string[] }
+---@field state fun(): relay.ReplySourceState
+
+---@class relay.ReplySourceState
+---@field listener string this Neovim's registration file
+---@field watching boolean whether a directory watcher is running (else focus rescans only)
+---@field error string? why this Neovim is not listening; agents then write nothing for it
+---@field watch_error string? why the watcher stopped or never started
+---@field skipped string[] "<name>: <why>" for each reply file that did not parse
 
 ---Start listening: register this Neovim, prune, read what is there, and watch for more.
 ---`on_replies` runs on the main loop with each batch of new replies.
@@ -139,7 +143,7 @@ end
 ---@return relay.ReplySource
 function M.start(opts, on_replies)
   local seen, skipped = {}, {}
-  local status = { listener = listener_path(), watching = false, error = nil }
+  local status = { listener = listener_path(), watching = false, error = nil, watch_error = nil }
   local watcher
 
   local function scan()
@@ -159,17 +163,33 @@ function M.start(opts, on_replies)
       cwd = opts.cwd,
       servername = opts.servername,
     })
-    status.error = write_atomically(status.listener, listener .. "\n")
+    local write_err = write_atomically(status.listener, listener .. "\n")
+    status.error = write_err and ("cannot write %s: %s"):format(status.listener, write_err) or nil
+  end
+  if status.error == nil then
     M.prune(opts.now(), opts.keep_days)
     scan()
     watcher = vim.uv.new_fs_event()
-    local ok = watcher
-      and watcher:start(M.dir(), {}, function(err)
-        if not err then
+    local ok, start_err = false, "no fs_event support"
+    if watcher then
+      ok, start_err = watcher:start(M.dir(), {}, function(err)
+        if err then
+          -- The directory went away or the OS gave up on it: say so, and fall back to the
+          -- rescans on focus. Scan once now for anything that landed meanwhile.
+          vim.schedule(function()
+            status.watching, status.watch_error = false, err
+            if not watcher:is_closing() then
+              watcher:stop()
+            end
+            scan()
+          end)
+        else
           vim.schedule(scan)
         end
       end)
+    end
     status.watching = ok == 0 or ok == true
+    status.watch_error = not status.watching and tostring(start_err) or nil
   end
 
   return {
@@ -183,7 +203,13 @@ function M.start(opts, on_replies)
     end,
     scan = scan,
     state = function()
-      return { listener = status.listener, watching = status.watching, error = status.error, skipped = skipped }
+      return {
+        listener = status.listener,
+        watching = status.watching,
+        error = status.error,
+        watch_error = status.watch_error,
+        skipped = skipped,
+      }
     end,
   }
 end

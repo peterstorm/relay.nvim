@@ -202,6 +202,26 @@ describe("telescope pickers", function()
     eq({ "drop 2", "flush" }, calls)
   end)
 
+  it("opens a basket reference at its lines with <CR>", function()
+    local file = vim.fn.tempname() .. ".lua"
+    local lines = {}
+    for i = 1, 40 do
+      lines[i] = ("local x%d = %d"):format(i, i)
+    end
+    vim.fn.writefile(lines, file)
+    local b = { items = { { kind = "ref", path = file, range = { first = 20, last = 22 } } } }
+    P.show_basket(b, {})
+    local buf = prompt()
+    type_and_wait(buf, "", 1)
+    actions.select_default(buf)
+    await(function()
+      return vim.api.nvim_buf_get_name(0) == file
+    end, 3000, "the file opened")
+    eq(20, vim.api.nvim_win_get_cursor(0)[1])
+    vim.cmd("bwipeout!")
+    vim.fn.delete(file)
+  end)
+
   it("says the basket is empty instead of opening nothing", function()
     P.show_basket({ items = {} }, {})
     truthy(closed())
@@ -220,5 +240,44 @@ describe("telescope pickers", function()
     end)
     eq(1, got.n)
     eq("b", got[1].name)
+  end)
+
+  it("copies a reply with <C-y> and stays open", function()
+    local list = { { name = "a", agent = "pi", at = 1, cwd = "/p", text = "copy me", aborted = false, truncated = false } }
+    local got = answers(function(cb)
+      P.pick_reply(list, cb)
+    end, function(buf)
+      type_and_wait(buf, "", 1)
+      vim.api.nvim_feedkeys(vim.keycode("<C-y>"), "x", false)
+      eq("copy me", vim.fn.getreg('"'))
+      eq(false, closed(), "copying leaves the picker open")
+      actions.close(buf)
+    end)
+    eq({ n = 1 }, got, "then dismissing answers nil, once")
+  end)
+
+  it("previews a Neovim terminal target with its screen", function()
+    vim.o.columns = 200
+    vim.cmd("tabnew")
+    local chan = vim.fn.has("nvim-0.11") == 1 and vim.fn.jobstart({ "cat" }, { term = true }) or vim.fn.termopen({ "cat" })
+    local term = vim.api.nvim_get_current_buf()
+    vim.fn.chansend(chan, "on the screen\n")
+    await(function()
+      return table.concat(vim.api.nvim_buf_get_lines(term, 0, -1, false), "\n"):find("on the screen", 1, true)
+    end, 3000, "the terminal echo")
+    local target = { transport = "nvim-term", agent = "claude", bufnr = term, chan = chan, cwd = "/p", label = "claude · term" }
+    P.pick_target({ target }, "Send to", function() end, no_reply)
+    local buf = prompt()
+    local picker = action_state.get_current_picker(buf)
+    local text = await(function()
+      local pb = picker.previewer and picker.previewer.state and picker.previewer.state.bufnr
+      local t = pb and vim.api.nvim_buf_is_valid(pb) and table.concat(vim.api.nvim_buf_get_lines(pb, 0, -1, false), "\n")
+      return t and t:find("on the screen", 1, true) and t
+    end, 3000, "the screen in the preview")
+    truthy(text:find("## screen", 1, true), text)
+    truthy(text:find("**transport**: `nvim-term`", 1, true), text)
+    actions.close(buf)
+    vim.fn.jobstop(chan)
+    vim.cmd("tabclose!")
   end)
 end)

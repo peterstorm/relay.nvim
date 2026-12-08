@@ -65,7 +65,8 @@ view belongs to the tab's pinned session, so it also follows turns you type in t
 itself, and it stays on the newest answer unless you have scrolled up to read an older one.
 In the view, `q` closes it, `y` copies the answer under the cursor, and `]]` / `[[` move
 between answers. With `replies.auto_open = false` you get a notification instead
-(`<leader>ar` to read).
+(`<leader>ar` to read). With `replies.layout = "float"` the view is a float instead; an answer
+for a tab in the background opens its float when you enter that tab.
 
 Answers arrive as files: each agent writes one per finished turn into the private registry
 directory, and Neovim watches it ([`docs/replies.md`](docs/replies.md)). Pi's `nvim-relay`
@@ -80,7 +81,9 @@ With [telescope.nvim](https://github.com/nvim-telescope/telescope.nvim) installe
 are Telescope's: the session picker previews each session's live screen and its last answer,
 the question picker is a small dropdown where typing narrows the presets and `⏎` sends what
 you typed when nothing matches (`M-⏎` always sends the typed text), and the basket shows each
-item's code. Without Telescope they fall back to `vim.ui.select` and quickfix.
+item's code. Without Telescope they fall back to `vim.ui.select` and quickfix. The choice is
+made when the first picker opens, so a lazy-loaded Telescope is picked up, and relay never
+loads it itself.
 
 ## Setup
 

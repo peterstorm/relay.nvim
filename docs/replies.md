@@ -46,7 +46,7 @@ The file name is the reply's identity: a reader handles each name once.
 | `v` | `1` | |
 | `agent` | `"pi"` \| `"claude"` | |
 | `session` | string | as in the file name |
-| `at` | integer | milliseconds, greater than 0 |
+| `at` | integer | milliseconds since the epoch, exactly 13 digits (10^12 ≤ `at` < 10^13): the `<at>` of the file name |
 | `cwd` | string | absolute path |
 | `text` | string | the final assistant text; not blank; at most 262144 bytes (UTF-8) |
 | `prompt` | string? | the user message that started the turn; at most 16384 bytes |

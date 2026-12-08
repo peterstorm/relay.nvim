@@ -4,12 +4,13 @@ local M = {}
 
 ---Whether Claude Code's settings run the reply hook on Stop (docs/replies.md).
 ---@return boolean? nil when the settings cannot be read
-local function claude_hook_installed()
+function M.claude_hook_installed()
   local path = vim.fs.joinpath(vim.env.CLAUDE_CONFIG_DIR or vim.fs.joinpath(vim.uv.os_homedir(), ".claude"), "settings.json")
   local ok, settings = pcall(function()
     return vim.json.decode(table.concat(vim.fn.readfile(path), "\n"), { luanil = { object = true, array = true } })
   end)
-  if not ok or type(settings) ~= "table" then
+  -- Settings are a JSON object; anything else (a list, a scalar) is not settings we can read.
+  if not ok or type(settings) ~= "table" or (vim.islist(settings) and next(settings) ~= nil) then
     return nil
   end
   for _, group in ipairs(type(settings.hooks) == "table" and settings.hooks.Stop or {}) do
@@ -38,7 +39,7 @@ local function replies(health)
   if state.watching then
     health.ok("watching for reply files")
   else
-    health.warn("not watching the replies directory: replies arrive when Neovim regains focus")
+    health.warn(("not watching the replies directory (%s): replies arrive when Neovim regains focus"):format(state.watch_error or "unknown"))
   end
   local heard = #relay.replies()
   health.info(("%d repl%s heard this session"):format(heard, heard == 1 and "y" or "ies"))
@@ -46,7 +47,16 @@ local function replies(health)
     local shown = vim.list_slice(state.skipped, 1, 5)
     health.warn(("%d reply file(s) did not match docs/replies.md and were skipped: %s"):format(#state.skipped, table.concat(shown, "; ")))
   end
-  local hook = claude_hook_installed()
+  local stray = relay.stray_replies()
+  if #stray > 0 then
+    health.warn(
+      ("%d Claude repl%s from this Neovim's terminals matched no tab: pin that terminal with :RelayTarget"):format(
+        #stray,
+        #stray == 1 and "y" or "ies"
+      )
+    )
+  end
+  local hook = M.claude_hook_installed()
   if hook then
     health.ok("Claude Code runs the reply hook on Stop")
   elseif hook == false then
@@ -86,10 +96,12 @@ function M.check()
     health.info(("Pi registry %s does not exist yet; it appears when a Pi session with the nvim-relay extension starts"):format(dir))
   end
 
-  if require("relay").picker_backend() == "telescope" then
-    health.ok("pickers: Telescope")
+  local backend, chosen = require("relay").picker_backend()
+  local when = chosen and "" or ", from the first picker on"
+  if backend == "telescope" then
+    health.ok(("pickers: Telescope%s"):format(when))
   else
-    health.ok('pickers: vim.ui.select (install telescope.nvim, or set ui.picker = "telescope", for previews)')
+    health.ok(('pickers: vim.ui.select%s (install telescope.nvim, or set ui.picker = "telescope", for previews)'):format(when))
   end
 
   replies(health)

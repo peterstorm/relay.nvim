@@ -25,9 +25,18 @@ end
 ---@field sorter any?
 ---@field on_choose fun(x: any?, typed: string) <CR>, with the selection (if any) and the prompt text
 ---@field on_dismiss fun() closed any other way
----@field keys { [1]: string|string[], [2]: string, [3]: fun(x: any?, typed: string, close: fun()), [4]: string }[]?
+---@field keys relay.PickerKey[]?
 
----One picker. `on_choose` or `on_dismiss` runs exactly once, after the picker has closed.
+---A key the picker maps. `run` gets the selection (if any), the prompt text, and `close`,
+---which closes the picker in place of on_choose and on_dismiss.
+---@class relay.PickerKey
+---@field modes string|string[]
+---@field lhs string
+---@field run fun(x: any?, typed: string, close: fun())
+---@field desc string
+
+---One picker. Exactly one of `on_choose`, `on_dismiss`, or a key's `close` ends it, once,
+---after the picker has closed; a key that does not call `close` leaves the picker open.
 ---@param spec relay.PickerSpec
 local function run(spec)
   local pickers = require("telescope.pickers")
@@ -85,14 +94,14 @@ local function run(spec)
           end)
         end)
         for _, key in ipairs(spec.keys or {}) do
-          map(key[1], key[2], function()
+          map(key.modes, key.lhs, function()
             local value, typed = current()
-            key[3](value, typed, function()
+            key.run(value, typed, function()
               finish(function()
                 actions.close(prompt_bufnr)
               end)
             end)
-          end, { desc = key[4] })
+          end, { desc = key.desc })
         end
         return true
       end,
@@ -188,13 +197,13 @@ function M.new(config, clock)
       end,
       keys = {
         {
-          "i",
-          "<M-CR>",
-          function(_, typed, close)
+          modes = "i",
+          lhs = "<M-CR>",
+          run = function(_, typed, close)
             close()
             answer(nil, typed)
           end,
-          "send the typed question",
+          desc = "send the typed question",
         },
       },
     })
@@ -244,33 +253,33 @@ function M.new(config, clock)
       on_dismiss = function() end,
       keys = {
         {
-          { "i", "n" },
-          "<C-d>",
-          function(i, _, close)
+          modes = { "i", "n" },
+          lhs = "<C-d>",
+          run = function(i, _, close)
             if i then
               close()
               act.drop(i)
             end
           end,
-          "drop the item",
+          desc = "drop the item",
         },
         {
-          { "i", "n" },
-          "<C-x>",
-          function(_, _, close)
+          modes = { "i", "n" },
+          lhs = "<C-x>",
+          run = function(_, _, close)
             close()
             act.clear()
           end,
-          "clear the basket",
+          desc = "clear the basket",
         },
         {
-          { "i", "n" },
-          "<C-s>",
-          function(_, _, close)
+          modes = { "i", "n" },
+          lhs = "<C-s>",
+          run = function(_, _, close)
             close()
             act.flush()
           end,
-          "send the basket",
+          desc = "send the basket",
         },
       },
     })
@@ -296,15 +305,15 @@ function M.new(config, clock)
       end,
       keys = {
         {
-          { "i", "n" },
-          "<C-y>",
-          function(r)
+          modes = { "i", "n" },
+          lhs = "<C-y>",
+          run = function(r)
             if r then
               vim.fn.setreg(vim.v.register, r.text)
               vim.notify("relay: copied the reply", vim.log.levels.INFO)
             end
           end,
-          "copy the reply",
+          desc = "copy the reply",
         },
       },
     })

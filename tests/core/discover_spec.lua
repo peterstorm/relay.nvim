@@ -178,3 +178,40 @@ describe("discover.rank and resolve", function()
     end)
   end)
 end)
+
+describe("discover.parse_key", function()
+  it("reads back every key discover.key makes (property)", function()
+    property(300, function(rand)
+      local chars = "abc/._-%:0123456789 "
+      local function text(min)
+        local out = {}
+        for _ = 1, rand(min, 12) do
+          local i = rand(1, #chars)
+          out[#out + 1] = chars:sub(i, i)
+        end
+        return table.concat(out)
+      end
+      return ({
+        { transport = "pi-socket", socket = "/" .. text(0) },
+        { transport = "tmux", pane = "%" .. rand(0, 999) },
+        { transport = "nvim-term", bufnr = rand(1, 100000) },
+      })[rand(1, 3)]
+    end, function(t)
+      local k = discover.parse_key(discover.key(t))
+      if t.transport == "pi-socket" then
+        eq({ kind = "pi", socket = t.socket }, k)
+      elseif t.transport == "tmux" then
+        eq({ kind = "tmux", pane = t.pane }, k)
+      else
+        eq({ kind = "term", bufnr = t.bufnr }, k)
+      end
+    end)
+  end)
+
+  it("names nothing for a key discover.key never makes", function()
+    for _, key in ipairs({ "", "pi:", "term:x", "term:-1", "term:1.5", "nope:%1", ":%1", "tmux", 42 }) do
+      eq(nil, discover.parse_key(key), vim.inspect(key))
+    end
+    eq(nil, discover.parse_key(nil))
+  end)
+end)

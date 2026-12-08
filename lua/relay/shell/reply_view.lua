@@ -10,6 +10,7 @@ local M = {}
 ---@field win integer?
 ---@field sections relay.ReplySection[]
 ---@field title string
+---@field pending boolean a float asked for while its tab was in the background
 
 ---@type table<integer, relay.ViewState> by tabpage handle
 local views = {}
@@ -39,7 +40,7 @@ local function state(tab)
   vim.bo[buf].modifiable = false
   vim.api.nvim_buf_set_name(buf, ("relay://replies/%d"):format(tab))
   vim.bo[buf].filetype = "markdown"
-  s = { buf = buf, win = nil, sections = {}, title = "" }
+  s = { buf = buf, win = nil, sections = {}, title = "", pending = false }
   views[tab] = s
 
   local function section_here()
@@ -95,6 +96,16 @@ local function decorate(s)
   wo.winbar = " relay · " .. s.title:gsub("%%", "%%%%") .. "%=q close · y copy · ]] [[ "
 end
 
+---Put the newest reply at the top of the view's window.
+---@param s relay.ViewState
+local function to_newest(s)
+  local last = s.sections[#s.sections]
+  vim.api.nvim_win_set_cursor(s.win, { last and last.first or 1, 0 })
+  vim.api.nvim_win_call(s.win, function()
+    vim.cmd("normal! zt")
+  end)
+end
+
 ---Replace the view's content. It jumps to the newest reply unless someone is reading an
 ---older one in it (the cursor sits above the newest reply in the focused view).
 ---@param tab integer
@@ -115,11 +126,7 @@ function M.render(tab, title, lines, sections)
   s.sections, s.title = sections, title
   decorate(s)
   if follow and valid_win(s.win) then
-    local last = sections[#sections]
-    vim.api.nvim_win_set_cursor(s.win, { last and last.first or 1, 0 })
-    vim.api.nvim_win_call(s.win, function()
-      vim.cmd("normal! zt")
-    end)
+    to_newest(s)
   end
 end
 
@@ -129,11 +136,18 @@ function M.is_open(tab)
   return views[tab] ~= nil and valid_win(views[tab].win)
 end
 
----Show the view in `tab` (which need not be the current tab).
+---Show the view in `tab` (which need not be the current tab). A split opens in that tab at
+---once; a float belongs to whichever tab is current, so for a background tab it waits until
+---the tab is entered (M.open_pending).
 ---@param tab integer
 ---@param focus boolean move the cursor into it
 function M.open(tab, focus)
   local s = state(tab)
+  if options.layout == "float" and tab ~= vim.api.nvim_get_current_tabpage() then
+    s.pending = not valid_win(s.win)
+    return
+  end
+  s.pending = false
   if not valid_win(s.win) then
     local anchor = vim.api.nvim_tabpage_get_win(tab)
     local config
@@ -156,20 +170,28 @@ function M.open(tab, focus)
     end
     s.win = vim.api.nvim_open_win(s.buf, false, config)
     decorate(s)
-    local last = s.sections[#s.sections]
-    vim.api.nvim_win_set_cursor(s.win, { last and last.first or 1, 0 })
-    vim.api.nvim_win_call(s.win, function()
-      vim.cmd("normal! zt")
-    end)
+    to_newest(s)
   end
   if focus and tab == vim.api.nvim_get_current_tabpage() then
     vim.api.nvim_set_current_win(s.win)
   end
 end
 
+---Open a view that was asked for while its tab was in the background (on TabEnter).
+function M.open_pending()
+  local tab = vim.api.nvim_get_current_tabpage()
+  local s = views[tab]
+  if s and s.pending then
+    M.open(tab, false)
+  end
+end
+
 ---@param tab integer
 function M.close(tab)
   local s = views[tab]
+  if s then
+    s.pending = false
+  end
   if s and valid_win(s.win) then
     if #vim.api.nvim_tabpage_list_wins(tab) > 1 then
       vim.api.nvim_win_close(s.win, false)

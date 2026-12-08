@@ -67,6 +67,7 @@ local VIEW_REPLIES = 50 -- replies shown in a tab's view, newest
 ---@field toggle_replies fun()
 ---@field reply_history fun()
 ---@field replies fun(): relay.Reply[] every reply heard, oldest first
+---@field stray fun(servername: string): relay.Reply[] terminal replies to this Neovim no tab claims
 
 local M = {}
 
@@ -83,8 +84,14 @@ function M.new(config, ports, initial)
   local history = {}
   local known = {} ---@type table<string, true> reply names in history
   local labels = {} ---@type table<string, string> target key → label, as last seen
-  ---A tab that sent recently opens its view on the first reply after `since`.
-  local armed = {} ---@type table<integer, { key: string, since: integer }>
+  ---A tab that sent recently opens its view on the first reply that answers it.
+  local armed = {} ---@type table<integer, relay.Armed>
+  ---What a picker may show beside each target. A wrapper: app.last_reply is defined below.
+  local extras = {
+    last_reply = function(t)
+      return app.last_reply(t)
+    end,
+  }
 
   local function notify_err(e)
     ports.notify("relay: " .. result.describe(e), vim.log.levels.ERROR)
@@ -107,9 +114,10 @@ function M.new(config, ports, initial)
   ---The replies in `list` that belong to the session pinned as `key`.
   ---@param key string
   ---@param list relay.Reply[]
+  ---@param ctx relay.ReplyContext? already looked up for `key`
   ---@return relay.Reply[]
-  local function belonging(key, list)
-    local ctx = ports.reply_context(key)
+  local function belonging(key, list, ctx)
+    ctx = ctx or ports.reply_context(key)
     return vim.tbl_filter(function(r)
       return reply.belongs(r, key, ctx)
     end, list)
@@ -170,7 +178,7 @@ function M.new(config, ports, initial)
         end
         pin(target)
         on_target(target)
-      end, { last_reply = app.last_reply })
+      end, extras)
     elseif resolution.kind == "none" then
       on_fail({ kind = "no_target", cwd = probe.cwd, hint = resolution.hint })
     end
@@ -187,10 +195,13 @@ function M.new(config, ports, initial)
     local p = built.value
     with_target(function(target)
       local adapter = assert(ports.adapters[target.transport], "no adapter for transport " .. tostring(target.transport))
+      -- The tab and time of the send itself: the person may switch tabs while it is delivered,
+      -- and a quick agent may answer before the delivery callback runs.
+      local tab, since = ports.tab(), ports.now()
       adapter.deliver(target, p, render.render(p), config, function(r)
         if r.ok then
           notify_info("→ " .. target.label)
-          armed[ports.tab()] = { key = discover.key(target), since = ports.now() }
+          armed[tab] = { key = discover.key(target), since = since }
           return on_done(r)
         end
         -- A dead pinned session would swallow every later send; forget it.
@@ -330,7 +341,7 @@ function M.new(config, ports, initial)
         pin(target)
         notify_info("pinned " .. target.label)
       end
-    end, { last_reply = app.last_reply })
+    end, extras)
   end
 
   ---The newest reply heard from a target, for pickers.
@@ -343,6 +354,23 @@ function M.new(config, ports, initial)
 
   function app.replies()
     return history
+  end
+
+  ---Claude replies from a terminal of this Neovim (`nvim` is our servername) that no tab's pin
+  ---claims: the terminal is not pinned, or its process tree no longer leads to the hook.
+  function app.stray(servername)
+    local tabs = ports.tabs()
+    return vim.tbl_filter(function(r)
+      if r.nvim == nil or r.nvim ~= servername then
+        return false
+      end
+      for _, t in ipairs(tabs) do
+        if t.pin and #belonging(t.pin, { r }) > 0 then
+          return false
+        end
+      end
+      return true
+    end, history)
   end
 
   ---New replies from the reply source: remember them, update every tab's view they belong
@@ -364,14 +392,25 @@ function M.new(config, ports, initial)
       end
       history = vim.list_slice(history, #history - HISTORY + 1)
     end
-    for _, t in ipairs(ports.tabs()) do
+    local tabs = ports.tabs()
+    local open_tabs = {} ---@type table<integer, true>
+    local contexts = {} ---@type table<string, relay.ReplyContext> one lookup per pinned key
+    for _, t in ipairs(tabs) do
+      open_tabs[t.tab] = true
+    end
+    for tab in pairs(armed) do
+      if not open_tabs[tab] then
+        armed[tab] = nil -- the tab closed before its answer came
+      end
+    end
+    for _, t in ipairs(tabs) do
       local key = t.pin
-      local mine = key and belonging(key, fresh) or {}
+      if key and not contexts[key] then
+        contexts[key] = ports.reply_context(key)
+      end
+      local mine = key and belonging(key, fresh, contexts[key]) or {}
       if #mine > 0 then
-        local a = armed[t.tab]
-        local answers = a ~= nil and a.key == key and vim.iter(mine):any(function(r)
-          return r.at >= a.since
-        end)
+        local answers = reply.answers(armed[t.tab], key, mine)
         if answers then
           armed[t.tab] = nil
         end
