@@ -1,0 +1,48 @@
+{
+  "v": 1,
+  "requests": [
+    { "name": "submit, follow up", "request": { "v": 1, "id": "r1", "delivery": "submit", "urgency": "followUp", "text": "src/a.ts:1-2" } },
+    { "name": "draft with a question", "request": { "v": 1, "id": "r2", "delivery": "draft", "urgency": "followUp", "text": "Explain this\n\nsrc/a.ts:1-2\n" } },
+    { "name": "steer", "request": { "v": 1, "id": "r3", "delivery": "submit", "urgency": "steer", "text": "stop and look at src/a.ts:7" } },
+    { "name": "multibyte text", "request": { "v": 1, "id": "r4", "delivery": "submit", "urgency": "followUp", "text": "Ångström → 漢字 ✓" } }
+  ],
+  "malformed": [
+    { "name": "not JSON", "line": "not json", "id": null },
+    { "name": "not an object", "line": "[1,2]", "id": null },
+    { "name": "another version", "line": "{\"v\":2,\"id\":\"r1\",\"delivery\":\"submit\",\"urgency\":\"followUp\",\"text\":\"x\"}", "id": "r1" },
+    { "name": "no id", "line": "{\"v\":1,\"delivery\":\"submit\",\"urgency\":\"followUp\",\"text\":\"x\"}", "id": null },
+    { "name": "unknown delivery", "line": "{\"v\":1,\"id\":\"r1\",\"delivery\":\"send\",\"urgency\":\"followUp\",\"text\":\"x\"}", "id": "r1" },
+    { "name": "unknown urgency", "line": "{\"v\":1,\"id\":\"r1\",\"delivery\":\"submit\",\"urgency\":\"now\",\"text\":\"x\"}", "id": "r1" },
+    { "name": "blank text", "line": "{\"v\":1,\"id\":\"r1\",\"delivery\":\"submit\",\"urgency\":\"followUp\",\"text\":\"  \"}", "id": "r1" }
+  ],
+  "responses": [
+    {
+      "name": "delivered",
+      "id": "r1",
+      "outcome": { "ok": true },
+      "line": "{\"v\":1,\"id\":\"r1\",\"ok\":true}",
+      "relay": { "ok": true }
+    },
+    {
+      "name": "delivery failed",
+      "id": "r1",
+      "outcome": { "ok": false, "error": { "kind": "delivery-failed", "message": "no active session" } },
+      "line": "{\"v\":1,\"id\":\"r1\",\"ok\":false,\"error\":{\"kind\":\"delivery-failed\",\"message\":\"no active session\"}}",
+      "relay": { "ok": false, "error": { "kind": "rejected", "message": "delivery-failed: no active session" } }
+    },
+    {
+      "name": "malformed, no id",
+      "id": null,
+      "outcome": { "ok": false, "error": { "kind": "malformed", "message": "not JSON" } },
+      "line": "{\"v\":1,\"id\":null,\"ok\":false,\"error\":{\"kind\":\"malformed\",\"message\":\"not JSON\"}}",
+      "relay": { "ok": false, "error": { "kind": "rejected", "message": "malformed: not JSON" } }
+    },
+    {
+      "name": "too large",
+      "id": null,
+      "outcome": { "ok": false, "error": { "kind": "too-large", "message": "request exceeds 1048576 bytes" } },
+      "line": "{\"v\":1,\"id\":null,\"ok\":false,\"error\":{\"kind\":\"too-large\",\"message\":\"request exceeds 1048576 bytes\"}}",
+      "relay": { "ok": false, "error": { "kind": "rejected", "message": "too-large: request exceeds 1048576 bytes" } }
+    }
+  ]
+}
