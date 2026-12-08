@@ -1,0 +1,104 @@
+*relay.txt*  Ship selections into a running Claude Code or Pi session
+
+==============================================================================
+CONTENTS                                                        *relay*
+
+  1. Sending ............................................ |relay-sending|
+  2. Commands ........................................... |relay-commands|
+  3. Sessions ........................................... |relay-sessions|
+  4. Configuration ...................................... |relay-config|
+  5. Lua API ............................................ |relay-api|
+
+==============================================================================
+1. SENDING                                                    *relay-sending*
+
+Three modes, each on its own key (default prefix `<leader>a`):
+
+  draft   `<leader>as`  The selection lands in the agent's input; you type the
+                      question there.
+  ask     `<leader>aa`  Pick a preset question or type one; submitted at once.
+  basket  `<leader>ab`  Collect; `<leader>aB` sends everything as one message.
+
+In Visual mode the keys send the selection, exactly as selected. In Normal mode
+they send the whole buffer. `<leader>aS` and `<leader>aA` force the text inline.
+
+A clean, saved file is sent as a location ("src/foo.ts:10-24") that the agent
+reads itself. Unsaved edits, scratch buffers, help pages and terminal output are
+sent inline as a fenced block under their origin.
+
+==============================================================================
+2. COMMANDS                                                  *relay-commands*
+
+:[range]RelaySend[!]                                              *:RelaySend*
+    Draft. Without a range: the whole buffer. [!] forces text.
+
+:[range]RelayAsk[!] [question]                                     *:RelayAsk*
+    Ask and submit. Without [question], pick one from |relay-config| presets.
+
+:[range]RelaySteer[!] [question]                                 *:RelaySteer*
+    As |:RelayAsk|, but a busy Pi session is interrupted (steer) instead of
+    queueing the message behind its turn.
+
+:[range]RelayAdd[!]                                                *:RelayAdd*
+    Add to the basket. Adding an item already there changes nothing.
+
+:RelayFlush [question]                                           *:RelayFlush*
+    Send the basket as one message. Items leave the basket only once
+    delivered; anything added meanwhile stays.
+
+:RelayBasket                                                    *:RelayBasket*
+    Show the basket in the quickfix list.
+
+:RelayBasketDrop {n}                                        *:RelayBasketDrop*
+    Remove item {n}.
+
+:RelayBasketClear                                          *:RelayBasketClear*
+    Empty the basket.
+
+:RelayTarget                                                    *:RelayTarget*
+    Pin a session for this tab page, choosing from every live session.
+
+==============================================================================
+3. SESSIONS                                                  *relay-sessions*
+
+Claude Code in a tmux pane      reached with a bracketed paste, then Enter
+Claude Code in a |:terminal|      reached with |chansend()|
+Pi, any terminal                reached through the nvim-relay extension's
+                                socket (see docs/protocol.md)
+
+A session matches when its cwd is Neovim's cwd or an ancestor of it ($HOME and
+/ excepted). One match is used and pinned to the tab; several open a picker;
+none is an error pointing at |:RelayTarget|.
+
+==============================================================================
+4. CONFIGURATION                                               *relay-config*
+
+>lua
+    require("relay").setup({
+      keymaps = true,
+      prefix = "<leader>a",
+      questions = { "Explain this", "Review this for bugs and design issues",
+                    "Quiz me on this" },
+      claude_commands = { "claude", ".claude-wrapped" },
+      tmux = { "tmux" },
+      submit_delay_ms = 120,  -- pause between a paste and its Enter
+      timeout_ms = 3000,      -- how long a Pi session gets to answer
+    })
+<
+Run |:checkhealth| relay to see what is reachable.
+
+==============================================================================
+5. LUA API                                                        *relay-api*
+
+relay.send({items}, {opts}, {on_done})                          *relay.send()*
+    Send items to the tab's session. {opts}: `delivery` ("draft"|"submit"),
+    `question`, `urgency` ("followUp"|"steer"). {on_done} gets a result
+    table: `{ ok = true }` or `{ ok = false, error = { kind = ... } }`.
+
+relay.basket()                                                *relay.basket()*
+    The current basket: `{ items = { ... } }`.
+
+relay.status()                                                *relay.status()*
+    "relay N" while the basket holds N items, "" otherwise; for a statusline.
+
+ vim:tw=78:ts=8:ft=help:norl:
