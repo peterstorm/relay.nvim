@@ -69,7 +69,8 @@ origin.
 
 :RelayReplyHistory                                        *:RelayReplyHistory*
     Every reply heard this session, newest first, in a picker; the chosen one
-    opens on its own in a split. Key: `<leader>aR`.
+    opens on its own in a split. With Telescope, <C-y> copies the chosen
+    reply instead. Key: `<leader>aR`.
 
 ==============================================================================
 3. SESSIONS                                                  *relay-sessions*
