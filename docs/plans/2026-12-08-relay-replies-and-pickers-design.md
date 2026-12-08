@@ -1,6 +1,7 @@
 # relay.nvim: replies back into Neovim, and Telescope pickers
 
-Status: plan, not started. Builds on [`2026-12-08-relay-design.md`](2026-12-08-relay-design.md).
+Status: built. "As built" below lists where the build departs from this plan; the reply file
+contract is [`docs/replies.md`](../replies.md). Builds on [`2026-12-08-relay-design.md`](2026-12-08-relay-design.md).
 
 ## Goals
 
@@ -18,7 +19,7 @@ Neovim terminal).
 | Topic | Decision | Why |
 |---|---|---|
 | Transport for replies | Agents **write reply files** into the existing registry directory; Neovim **watches** it. | One mechanism for both agents and any number of Neovims. Nobody serves a socket for this. The directory is already private (`0700`, owner-checked). |
-| Layout | Flat: `<registry>/replies/<session>-<seq>.json`, written to a dot-prefixed temp name and then renamed. | A libuv `fs_event` watch is not recursive on Linux, so a flat directory is the one layout that one watch covers on Linux and macOS alike. The rename means a reader never sees half a file. |
+| Layout | Flat: `<registry>/replies/<session>.<at>.<nonce>.json`, written to a dot-prefixed temp name and then renamed. | A libuv `fs_event` watch is not recursive on Linux, so a flat directory is the one layout that one watch covers on Linux and macOS alike. The rename means a reader never sees half a file. |
 | Who writes | Pi: the `nvim-relay` extension. Claude: a Stop hook (plus a UserPromptSubmit hook to capture the prompt). Both live in the dotfiles. | Each sits where the agent exposes its turn end. Same split as sending: the Pi half and the Claude config live in the dotfiles. |
 | When to write | Only while a live Neovim **listener** is registered, and only for sessions Neovim can target (Pi in TUI mode; Claude with `$TMUX_PANE` or `$NVIM`). | Keeps the Claude hook a no-op for reclaw's `claude -p` runs and anything else headless. |
 | What is a reply | The final assistant text of a turn, plus the prompt that started it, published once the turn has **settled** (Pi `agent_settled`; Claude `Stop`). | A retried or compacted turn is not published twice. Final text only in v1. |
@@ -40,20 +41,14 @@ on `VimLeavePre`):
 A writer checks for at least one listener whose pid is alive (`kill(pid, 0)`), the same rule
 Neovim already applies to Pi registrations.
 
-**Reply** (`<registry>/replies/<session>-<seq>.json`):
-
-```json
-{"v":1,"agent":"claude","session":"claude-7f3c…","seq":12,"at":1765190000000,
- "cwd":"/home/u/proj","tmuxPane":"%3","nvim":null,"pid":51234,
- "prompt":"Explain this …","text":"The function …","aborted":false,"truncated":false}
-```
-
-The record's fields:
-- `session`: `pi-<pid>`, or `claude-<session_id>`.
-- `seq`: increases per session.
-- `nvim`: the Claude process's `$NVIM`, set when it runs inside a Neovim terminal.
-- `pid`: the agent process. For Claude it is found by walking up from the hook's parent.
-- `text` and `prompt`: each capped at 256 KiB, setting `truncated` when cut.
+**Reply** (`<registry>/replies/<session>.<at>.<nonce>.json`): the full table is in
+[`docs/replies.md`](../replies.md). In short:
+- `session`: `pi-<pid>`, or `claude-<session_id>`; the file name is the reply's identity.
+- `socket`: required for Pi (the tab's pin for a Pi session is its socket).
+- `nvim` and `pids`: Claude only. `$NVIM`, and the hook's process ancestry (at most 16), which
+  Neovim intersects with the terminal job's process tree.
+- `text` at most 256 KiB, `prompt` at most 16 KiB, each cut on a character boundary and marked
+  `truncated`.
 
 Retention, decided by the writer: it keeps the newest 20 files for its session and deletes the
 rest. Neovim deletes files older than 7 days when it starts.
@@ -192,6 +187,23 @@ picker.
     prompt buffer
   - CI clones telescope.nvim and plenary.nvim (pinned tags) into `tests/deps/`; the spec skips
     when they are absent, as the tmux spec does
+
+## As built
+
+Where the build departs from the plan above, and why:
+
+| Plan | Built | Why |
+|---|---|---|
+| File name `<session>-<seq>.json`, `seq` per session | `<session>.<at>.<nonce>.json` | A per-session counter needs state that survives restarts and two writers; time plus a random nonce needs none, and still sorts. |
+| `belongs` matches Pi by `session == "pi-"..pid` | by `socket` | The tab's pin is `pi:<socket>`; matching what the pin holds needs no pid lookup. |
+| Claude `pid`, walked up from the hook | `pids`, the hook's whole ancestry | Whichever process the terminal job is (a shell, or Claude itself), one of the ancestors is in its tree. |
+| Hook at `claude/hooks/` | `claude/global/hooks/` | The dotfiles keep what applies to every project under `claude/global/`. |
+| History lists replies whose cwd matches | every reply heard this session, newest first | A reply's session is already the useful filter, and the list is short. |
+| `<CR>` in the history opens the reply in the tab's view | opens it on its own in a split | The tab's view follows its pinned session; an older reply from another session does not belong in it. |
+| View keys `gf`/`gF` | Neovim's own `gf`/`gF` | They work on `path:line` in any buffer. |
+| `,aa` on a selection in the view | the global keys, unchanged | A selection there is sent to the tab's session as text labelled "your earlier answer". |
+| Pi messages read by `replyText` | `lastTurn(messages)`: the last assistant text, with the user message before it | The prompt comes from the same message list, so Pi needs no prompt capture of its own. |
+| Telescope pinned by tag | pinned by commit: main for Neovim 0.11+, `0.1.8` for 0.10 | Telescope main requires Neovim 0.11. |
 
 ## Phases
 

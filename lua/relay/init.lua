@@ -53,6 +53,9 @@ local function clock(at)
   return os.date("%Y%m%d", secs) == os.date("%Y%m%d") and os.date("%H:%M", secs) or os.date("%b %d %H:%M", secs)
 end
 
+---@type "telescope"|"native"
+local picker_backend = "native"
+
 ---The picker backend the config asks for: Telescope when wanted and installed.
 ---@param config relay.Config
 ---@return table
@@ -60,8 +63,10 @@ local function pickers(config)
   local telescope = require("relay.shell.pickers_telescope")
   local want = config.ui.picker
   if want == "telescope" or (want == "auto" and telescope.available()) then
+    picker_backend = "telescope"
     return telescope.new(config, clock)
   end
+  picker_backend = "native"
   local native = require("relay.shell.ui")
   return {
     pick_target = native.pick_target,
@@ -209,6 +214,12 @@ end
 ---@return { listener: string, watching: boolean, error: string?, skipped: string[] }?
 function M.replies_state()
   return source and source.state() or nil
+end
+
+---The picker backend in use, for :checkhealth.
+---@return "telescope"|"native"
+function M.picker_backend()
+  return picker_backend
 end
 
 ---@param cmd table nvim_create_user_command callback argument

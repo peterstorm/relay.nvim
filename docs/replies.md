@@ -2,7 +2,7 @@
 
 How an agent's answer gets back into Neovim. The writers are the Pi extension
 (`~/.dotfiles/pi/extensions/nvim-relay/replies.ts`) and a Claude Code hook
-(`~/.dotfiles/claude/hooks/nvim-relay-reply.ts`). The reader is relay.nvim
+(`~/.dotfiles/claude/global/hooks/nvim-relay-reply.ts`). The reader is relay.nvim
 (`lua/relay/core/reply.lua`, `lua/relay/shell/replies.lua`). Change all three together, and
 bump `v` for any incompatible change. Every side tests itself against
 `tests/fixtures/replies-v1.json`, which the dotfiles keep a byte-identical copy of.

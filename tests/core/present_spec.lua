@@ -53,3 +53,46 @@ describe("present.screen_tail", function()
     eq({ "a" }, present.screen_tail({ "a" }, 5))
   end)
 end)
+
+describe("present labels (property)", function()
+  local pick = function(rand, list)
+    return list[rand(#list)]
+  end
+  local texts = { "", "\n\n", "  x", "local a = 1\nb", "漢字 ✓", "\t\n  y" }
+  local function any_item(rand)
+    if rand() < 0.5 then
+      local first = rand(200)
+      return { kind = "ref", path = pick(rand, { "/h/p/a.lua", "/x/y.ts", "rel.md" }), range = rand() < 0.8 and { first = first, last = first + rand(30) - 1 } or nil }
+    end
+    return { kind = "text", origin = pick(rand, { "scratch", "terminal", "[No Name]", "your earlier answer" }), lang = pick(rand, { "", "lua", "markdown" }), text = pick(rand, texts) }
+  end
+
+  it("names every basket item on one non-empty line that starts with its number", function()
+    property(300, function(rand)
+      return { i = rand(99), item = any_item(rand) }
+    end, function(c)
+      local line = present.basket_line(c.i, c.item, "/h")
+      truthy(vim.startswith(line, ("[%d] "):format(c.i)), line)
+      truthy(#line > #("[%d] "):format(c.i), line)
+      eq(nil, line:find("\n", 1, true))
+    end)
+  end)
+
+  it("keeps the order of the replies it lists, each on one line", function()
+    property(200, function(rand)
+      local list = {}
+      for k = 1, rand(8) do
+        list[k] = { at = k, agent = pick(rand, { "pi", "claude" }), cwd = pick(rand, { "/h/p", "/x" }), prompt = rand() < 0.5 and pick(rand, texts) or nil, text = "t" }
+      end
+      return list
+    end, function(list)
+      local lines = vim.tbl_map(function(r)
+        return present.reply_line(r, clock, "/h")
+      end, list)
+      for k, line in ipairs(lines) do
+        truthy(vim.startswith(line, "t" .. k), line)
+        eq(nil, line:find("\n", 1, true))
+      end
+    end)
+  end)
+end)

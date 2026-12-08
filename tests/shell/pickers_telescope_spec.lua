@@ -3,6 +3,8 @@
 local backend = require("relay.shell.pickers_telescope")
 
 if not backend.available() then
+  -- CI installs the deps and sets this, so a broken install fails instead of skipping.
+  assert(not vim.env.RELAY_REQUIRE_TELESCOPE, "RELAY_REQUIRE_TELESCOPE is set but telescope.nvim did not load")
   io.stdout:write("skip telescope pickers: telescope.nvim not on the runtimepath\n")
   return
 end

@@ -1,8 +1,8 @@
 # relay.nvim
 
 Ship code from Neovim into an agent session that is **already running**, either Claude Code or
-Pi, for reading code, reviewing it, and studying. The agent keeps its own terminal; Neovim
-only sends.
+Pi, for reading code, reviewing it, and studying. The agent keeps its own terminal; its answers
+come back into a side window next to the code.
 
 ```
  ┌─ nvim ──────────────┐          ┌─ tmux pane / any terminal ─┐
@@ -20,8 +20,10 @@ only sends.
 | `<leader>aa` | `:[range]RelayAsk[!] [question]` | **Ask**: pick a preset (Explain / Review / Quiz me) or type one; submitted at once. |
 | `<leader>ab`, `<leader>aB` | `:[range]RelayAdd[!]`, `:RelayFlush [question]` | **Basket**: collect several selections, send them as one numbered message. |
 |  | `:[range]RelaySteer[!] [question]` | Ask, and interrupt a busy Pi turn instead of queueing behind it. |
-| `<leader>al` | `:RelayBasket` | Show the basket in quickfix. `:RelayBasketDrop N`, `:RelayBasketClear`. |
+| `<leader>al` | `:RelayBasket` | Show the basket: a Telescope picker with a code preview (`⏎` open, `C-d` drop, `C-x` clear, `C-s` send), or quickfix without Telescope. `:RelayBasketDrop N`, `:RelayBasketClear`. |
 | `<leader>at` | `:RelayTarget` | Pin a session for this tab from every live one. |
+| `<leader>ar` | `:RelayReplies` | Show or hide this tab's replies. |
+| `<leader>aR` | `:RelayReplyHistory` | Every reply heard, newest first, in a picker; open one on its own. |
 
 In Visual mode the keys send the selection; in Normal mode they send the whole buffer.
 Capitals (`<leader>aS`, `<leader>aA`) and `!` force the text inline.
@@ -55,6 +57,31 @@ is dropped and the next send picks again. A Pi session that takes the request bu
 answer within `timeout_ms` is reported as *unconfirmed*: the message may have arrived, so look
 before sending again (a basket flush keeps its items in that case).
 
+## Replies
+
+When a turn you started from Neovim finishes, its answer opens in a markdown split on the
+right of that tab, without taking the cursor: your question quoted, then the answer. The
+view belongs to the tab's pinned session, so it also follows turns you type in the agent
+itself, and it stays on the newest answer unless you have scrolled up to read an older one.
+In the view, `q` closes it, `y` copies the answer under the cursor, and `]]` / `[[` move
+between answers. With `replies.auto_open = false` you get a notification instead
+(`<leader>ar` to read).
+
+Answers arrive as files: each agent writes one per finished turn into the private registry
+directory, and Neovim watches it ([`docs/replies.md`](docs/replies.md)). Pi's `nvim-relay`
+extension writes them. Claude Code needs a `Stop` and a `UserPromptSubmit` hook running
+`~/.dotfiles/claude/global/hooks/nvim-relay-reply.ts` (the dotfiles wire both). Nothing is
+written unless a Neovim is listening; each session keeps its newest 20, and Neovim deletes
+answers older than `replies.keep_days` when it starts.
+
+## Pickers
+
+With [telescope.nvim](https://github.com/nvim-telescope/telescope.nvim) installed the pickers
+are Telescope's: the session picker previews each session's live screen and its last answer,
+the question picker is a small dropdown where typing narrows the presets and `⏎` sends what
+you typed when nothing matches (`M-⏎` always sends the typed text), and the basket shows each
+item's code. Without Telescope they fall back to `vim.ui.select` and quickfix.
+
 ## Setup
 
 Requires Neovim 0.10 or later, on Linux or macOS. tmux is needed only to reach Claude in a
@@ -72,6 +99,9 @@ tmux pane; Pi needs the extension below.
     -- questions = { "Explain this", "Review this for bugs and design issues", "Quiz me on this" },
     -- claude_commands = { "claude", ".claude-wrapped" },
     -- submit_delay_ms = 120, timeout_ms = 3000,
+    -- replies = { enabled = true, auto_open = true, layout = "right", -- or "below", "float"
+    --             width = 0.4, height = 0.35, keep_days = 7 },
+    -- ui = { picker = "auto" }, -- "telescope" or "native"
   },
 }
 ```
@@ -97,15 +127,20 @@ relay.send(items, { delivery = "submit", question = "Review these" }, function(r
 ## Design and tests
 
 - Design: [`docs/plans/2026-12-08-relay-design.md`](docs/plans/2026-12-08-relay-design.md).
-- Pi wire protocol: [`docs/protocol.md`](docs/protocol.md).
+- Replies and pickers: [`docs/plans/2026-12-08-relay-replies-and-pickers-design.md`](docs/plans/2026-12-08-relay-replies-and-pickers-design.md).
+- Pi wire protocol: [`docs/protocol.md`](docs/protocol.md). Reply files: [`docs/replies.md`](docs/replies.md).
 - `lua/relay/core/` is pure (items, payloads, rendering, basket, discovery, protocol).
   `lua/relay/app.lua` orchestrates through ports; `lua/relay/shell/` is the I/O behind them,
   and `lua/relay/init.lua` wires the real ports to commands and keymaps.
 - `nvim -l tests/run.lua [filter]` runs everything, with no dependencies: unit tests, seeded
   property checks, the orchestrator against fake ports, and integration tests against a
-  private tmux server, a real `:terminal` and a real Unix socket. Set `RELAY_SEED` to vary the
-  property inputs. CI (`.github/workflows/test.yml`) runs it on Linux with Neovim 0.10,
-  stable and nightly, and on macOS with stable.
-- `RELAY_PI_EXTENSION=~/.dotfiles/pi/extensions/nvim-relay nvim -l tests/run.lua conformance`
-  also drives the real Pi extension server (needs `bun`). Both sides check themselves against
-  the same wire fixtures, `tests/fixtures/protocol-v1.json`.
+  private tmux server, a real `:terminal`, a real Unix socket and a real reply directory.
+  `[filter]` matches test names. Set `RELAY_SEED` to vary the property inputs. The runner
+  ignores plugins installed on the machine; the Telescope specs run when `tests/deps/` (or
+  `$RELAY_TEST_RTP`) holds telescope.nvim and plenary.nvim, and skip otherwise. CI
+  (`.github/workflows/test.yml`) installs pinned copies and runs everything on Linux with
+  Neovim 0.10, stable and nightly, and on macOS with stable.
+- `RELAY_PI_EXTENSION=~/.dotfiles/pi/extensions/nvim-relay nvim -l tests/run.lua real`
+  also drives the real Pi extension: its socket server, and its reply writer into this
+  plugin's reply reader (needs `bun`). Both sides check themselves against the same
+  fixtures, `tests/fixtures/protocol-v1.json` and `tests/fixtures/replies-v1.json`.

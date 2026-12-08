@@ -104,13 +104,21 @@ function M.new(config, ports, initial)
     on_done(result.err(e))
   end
 
+  ---The replies in `list` that belong to the session pinned as `key`.
+  ---@param key string
+  ---@param list relay.Reply[]
+  ---@return relay.Reply[]
+  local function belonging(key, list)
+    local ctx = ports.reply_context(key)
+    return vim.tbl_filter(function(r)
+      return reply.belongs(r, key, ctx)
+    end, list)
+  end
+
   ---@param key string
   ---@return relay.Reply[] oldest first, at most VIEW_REPLIES
   local function replies_for(key)
-    local ctx = ports.reply_context(key)
-    local mine = vim.tbl_filter(function(r)
-      return reply.belongs(r, key, ctx)
-    end, history)
+    local mine = belonging(key, history)
     return vim.list_slice(mine, math.max(1, #mine - VIEW_REPLIES + 1))
   end
 
@@ -358,10 +366,7 @@ function M.new(config, ports, initial)
     end
     for _, t in ipairs(ports.tabs()) do
       local key = t.pin
-      local ctx = key and ports.reply_context(key)
-      local mine = key and vim.tbl_filter(function(r)
-        return reply.belongs(r, key, ctx)
-      end, fresh) or {}
+      local mine = key and belonging(key, fresh) or {}
       if #mine > 0 then
         local a = armed[t.tab]
         local answers = a ~= nil and a.key == key and vim.iter(mine):any(function(r)

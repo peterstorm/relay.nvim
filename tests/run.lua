@@ -91,7 +91,9 @@ function _G.property(n, gen, prop)
   end
 end
 
-local specs = vim.fn.globpath(root .. "/tests", "**/*_spec.lua", false, true)
+local specs = vim.tbl_filter(function(f)
+  return not f:find("/tests/deps/", 1, true) -- the optional plugins' own specs are not ours
+end, vim.fn.globpath(root .. "/tests", "**/*_spec.lua", false, true))
 table.sort(specs)
 for _, spec in ipairs(specs) do
   local ok, e = xpcall(dofile, debug.traceback, spec)
