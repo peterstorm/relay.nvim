@@ -214,8 +214,9 @@ describe("telescope pickers", function()
     local buf = prompt()
     type_and_wait(buf, "", 1)
     actions.select_default(buf)
+    local real = vim.uv.fs_realpath(file) -- macOS: the temporary directory is behind a symlink
     await(function()
-      return vim.api.nvim_buf_get_name(0) == file
+      return vim.uv.fs_realpath(vim.api.nvim_buf_get_name(0)) == real
     end, 3000, "the file opened")
     eq(20, vim.api.nvim_win_get_cursor(0)[1])
     vim.cmd("bwipeout!")
