@@ -23,7 +23,7 @@ come back into a side window next to the code.
 | `<leader>al` | `:RelayBasket` | Show the basket: a Telescope picker with a code preview (`⏎` open, `C-d` drop, `C-x` clear, `C-s` send), or quickfix without Telescope. `:RelayBasketDrop N`, `:RelayBasketClear`. |
 | `<leader>at` | `:RelayTarget` | Pin a session for this tab from every live one. |
 | `<leader>ar` | `:RelayReplies` | Show or hide this tab's replies. |
-| `<leader>aR` | `:RelayReplyHistory` | Every reply heard, newest first, in a picker; open one on its own. |
+| `<leader>aR` | `:RelayReplyHistory` | Every reply heard, newest first, in a picker (`⏎` open on its own, `C-y` copy the reply). |
 
 In Visual mode the keys send the selection; in Normal mode they send the whole buffer.
 Capitals (`<leader>aS`, `<leader>aA`) and `!` force the text inline.
