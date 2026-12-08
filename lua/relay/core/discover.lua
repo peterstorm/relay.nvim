@@ -13,19 +13,31 @@
 ---@field cwd string? cwd of the agent process, when the OS reports it
 ---@field commands string[] process names in the job's tree
 
+---What asking tmux for its panes gave.
+---@alias relay.TmuxSource
+---| { kind: "panes", raw: string } raw `list-panes -a -F TMUX_FORMAT` output
+---| { kind: "absent" } no tmux, or no tmux server: nothing to find, nothing wrong
+---| { kind: "failed", reason: string } tmux is there but could not be read
+
 ---@class relay.Probe
 ---@field cwd string Neovim's cwd
 ---@field home string
 ---@field own_pane string? $TMUX_PANE of Neovim
----@field tmux string? raw `list-panes -a -F TMUX_FORMAT` output; nil when tmux is unavailable
+---@field tmux relay.TmuxSource
 ---@field registrations { decoded: any, alive: boolean }[]
 ---@field terminals relay.TerminalProbe[]
 ---@field claude_commands string[]
 
+---Every live target, split by whether it matches Neovim's cwd; each part best first.
+---@class relay.Ranking
+---@field matching relay.Target[]
+---@field others relay.Target[]
+---@field hint string? why discovery may have missed sessions
+
 ---@alias relay.Resolution
 ---| { kind: "use", target: relay.Target }
 ---| { kind: "pick", options: relay.Target[] }
----| { kind: "none" }
+---| { kind: "none", hint: string? }
 
 local M = {}
 
@@ -120,13 +132,19 @@ local function set_of(list)
   return s
 end
 
----Every live target the probe saw, in a stable order.
 ---@param probe relay.Probe
+---@return relay.PaneRow[]
+local function pane_rows(probe)
+  return probe.tmux.kind == "panes" and M.parse_tmux(probe.tmux.raw) or {}
+end
+
+---@param probe relay.Probe
+---@param rows relay.PaneRow[]
 ---@return relay.Target[]
-function M.targets(probe)
+local function targets_from(probe, rows)
   local claude = set_of(probe.claude_commands)
   local out = {}
-  for _, row in ipairs(probe.tmux and M.parse_tmux(probe.tmux) or {}) do
+  for _, row in ipairs(rows) do
     if claude[row.command] then
       out[#out + 1] = {
         transport = "tmux",
@@ -162,15 +180,23 @@ function M.targets(probe)
   return out
 end
 
----0 when the target sits in Neovim's cwd, 1 when in an ancestor of it (never $HOME or /,
----which would match everything), nil when unrelated.
+---Every live target the probe saw, in a stable order.
+---@param probe relay.Probe
+---@return relay.Target[]
+function M.targets(probe)
+  return targets_from(probe, pane_rows(probe))
+end
+
+---0 when the target sits in Neovim's cwd, 1 when in an ancestor of it, nil when unrelated.
+---$HOME and / never count as ancestors (they would match everything), only as an exact cwd.
+---A target with no known cwd (a terminal of this Neovim, where the OS would not say) ranks 1.
 ---@param target_cwd string?
 ---@param cwd string
 ---@param home string
 ---@return integer?
 function M.cwd_rank(target_cwd, cwd, home)
   if target_cwd == nil then
-    return 1 -- a terminal inside this Neovim whose cwd the OS would not say
+    return 1
   elseif target_cwd == cwd then
     return 0
   elseif target_cwd == home or target_cwd == "/" then
@@ -197,18 +223,19 @@ local function shares_window(target, window, windows)
   return target.transport == "nvim-term" -- inside this very Neovim
 end
 
----Targets ranked for the probe: matching ones first (exact cwd, then ancestor; same tmux
----window breaks ties), then the rest. `matched` is the count of matching targets at the front.
+---Targets ranked for the probe: exact cwd before ancestor, the same tmux window breaking
+---ties, then discovery order.
 ---@param probe relay.Probe
----@return relay.Target[] ranked, integer matched
+---@return relay.Ranking
 function M.rank(probe)
+  local rows = pane_rows(probe)
   local windows = {}
-  for _, row in ipairs(probe.tmux and M.parse_tmux(probe.tmux) or {}) do
+  for _, row in ipairs(rows) do
     windows[row.pane] = row.window
   end
   local window = probe.own_pane and windows[probe.own_pane] or nil
   local scored = {}
-  for i, target in ipairs(M.targets(probe)) do
+  for i, target in ipairs(targets_from(probe, rows)) do
     local cwd_rank = M.cwd_rank(target.cwd, probe.cwd, probe.home)
     scored[#scored + 1] = {
       target = target,
@@ -223,34 +250,42 @@ function M.rank(probe)
     end
     return a.order < b.order
   end)
-  local ranked, matched = {}, 0
+  local ranking = { matching = {}, others = {}, hint = nil }
   for _, s in ipairs(scored) do
-    ranked[#ranked + 1] = s.target
-    if s.matches then
-      matched = matched + 1
-    end
+    local part = s.matches and ranking.matching or ranking.others
+    part[#part + 1] = s.target
   end
-  return ranked, matched
+  if probe.tmux.kind == "failed" then
+    ranking.hint = "tmux: " .. probe.tmux.reason
+  end
+  return ranking
+end
+
+---Every target in the ranking, matching ones first.
+---@param ranking relay.Ranking
+---@return relay.Target[]
+function M.all(ranking)
+  return vim.list_extend(vim.list_extend({}, ranking.matching), ranking.others)
 end
 
 ---@param pinned string? the tab's pinned target key
----@param ranked relay.Target[]
----@param matched integer
+---@param ranking relay.Ranking
 ---@return relay.Resolution
-function M.resolve(pinned, ranked, matched)
+function M.resolve(pinned, ranking)
   if pinned then
-    for _, t in ipairs(ranked) do
+    for _, t in ipairs(M.all(ranking)) do
       if M.key(t) == pinned then
         return { kind = "use", target = t }
       end
     end
   end
-  if matched == 1 then
-    return { kind = "use", target = ranked[1] }
-  elseif matched > 1 then
-    return { kind = "pick", options = vim.list_slice(ranked, 1, matched) }
+  local matching = ranking.matching
+  if #matching == 1 then
+    return { kind = "use", target = matching[1] }
+  elseif #matching > 1 then
+    return { kind = "pick", options = vim.list_extend({}, matching) }
   end
-  return { kind = "none" }
+  return { kind = "none", hint = ranking.hint }
 end
 
 return M

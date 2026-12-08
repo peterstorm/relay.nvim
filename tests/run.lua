@@ -42,6 +42,24 @@ function _G.truthy(v, msg)
   end
 end
 
+---A JSON file from tests/fixtures, decoded.
+function _G.fixture(name)
+  return vim.json.decode(table.concat(vim.fn.readfile(root .. "/tests/fixtures/" .. name), "\n"))
+end
+
+---Wait until fn() returns a value other than nil/false, or fail.
+function _G.await(fn, ms, what)
+  local got
+  vim.wait(ms or 3000, function()
+    got = fn()
+    return got ~= nil and got ~= false
+  end, 10)
+  if got == nil or got == false then
+    error("timed out waiting for " .. (what or "a result"), 2)
+  end
+  return got
+end
+
 ---Property check over generated inputs: `gen(rng)` builds one case, `prop(case)` asserts.
 ---Seeded, so a failure reproduces; the failing case is printed.
 function _G.property(n, gen, prop)

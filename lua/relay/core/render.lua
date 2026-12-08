@@ -42,22 +42,20 @@ end
 ---@return string
 function M.render(payload)
   local numbered = #payload.items > 1
-  local blocks = {}
+  local parts = {}
+  local prev_text = nil
   for i, item in ipairs(payload.items) do
     local header, body = render_item(item)
+    local this_text = item.kind == "text"
+    if prev_text ~= nil then
+      -- Refs stack line by line; a text block needs air around it.
+      parts[#parts + 1] = (prev_text or this_text) and "\n\n" or "\n"
+    end
     if numbered then
       header = ("%d. %s"):format(i, header)
     end
-    blocks[#blocks + 1] = body and (header .. "\n" .. body) or header
-  end
-  -- Refs stack line by line; a text block needs air around it.
-  local parts = {}
-  for i, block in ipairs(blocks) do
-    if i > 1 then
-      local prev_text, this_text = payload.items[i - 1].kind == "text", payload.items[i].kind == "text"
-      parts[#parts + 1] = (prev_text or this_text) and "\n\n" or "\n"
-    end
-    parts[#parts + 1] = block
+    parts[#parts + 1] = body and (header .. "\n" .. body) or header
+    prev_text = this_text
   end
   local items = table.concat(parts)
   local message = payload.question and (payload.question .. "\n\n" .. items) or items

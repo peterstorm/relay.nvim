@@ -1,9 +1,21 @@
 -- Delivers to Claude in a tmux pane: verify the pane still runs Claude, paste the message as
 -- one bracketed paste, and press Enter separately when submitting.
 
+local id = require("relay.shell.id")
 local result = require("relay.core.result")
 
 local M = {}
+
+---tmux saying the server or the pane does not exist (wording differs across versions), as
+---opposed to tmux failing for some other reason.
+---@param stderr string?
+---@return boolean
+function M.says_missing(stderr)
+  local s = (stderr or ""):lower()
+  return s:find("no server running", 1, true) ~= nil
+    or s:find("error connecting to", 1, true) ~= nil
+    or s:find("can't find", 1, true) ~= nil
+end
 
 ---@param tmux string[]
 ---@param args string[]
@@ -23,16 +35,20 @@ local function failed(step, done)
 end
 
 ---@param target relay.Target tmux target
----@param text string
----@param delivery relay.Delivery
+---@param p relay.Payload
+---@param text string the rendered payload
 ---@param config { tmux: string[], claude_commands: string[], submit_delay_ms: integer }
 ---@param cb fun(r: relay.Result) called on the main loop
-function M.deliver(target, text, delivery, config, cb)
+function M.deliver(target, p, text, config, cb)
   cb = vim.schedule_wrap(cb)
-  local buffer = ("relay-%d"):format(vim.uv.os_getpid())
+  -- One buffer per delivery, so overlapping sends never paste each other's text.
+  local buffer = "relay-" .. id.next()
   run(config.tmux, { "display-message", "-p", "-t", target.pane, "#{pane_current_command}" }, nil, function(probe)
+    if probe.code ~= 0 and not M.says_missing(probe.stderr) then
+      return cb(failed("display-message", probe))
+    end
     local command = vim.trim(probe.stdout or "")
-    if probe.code ~= 0 or not vim.tbl_contains(config.claude_commands, command) then
+    if probe.code ~= 0 or not vim.list_contains(config.claude_commands, command) then
       return cb(result.err({ kind = "target_gone", label = target.label }))
     end
     run(config.tmux, { "load-buffer", "-b", buffer, "-" }, text, function(loaded)
@@ -44,7 +60,7 @@ function M.deliver(target, text, delivery, config, cb)
         if pasted.code ~= 0 then
           return cb(failed("paste-buffer", pasted))
         end
-        if delivery == "draft" then
+        if p.delivery == "draft" then
           return cb(result.ok(nil))
         end
         -- The TUI takes the paste in as one event; Enter must arrive after it, not inside it.

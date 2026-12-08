@@ -27,7 +27,7 @@ JSON is rewritten when the session is renamed.
 One request per connection. The client writes one line and reads one line; the server ends
 the connection after answering.
 
-Request (at most 1 MiB, UTF-8, newline-terminated):
+Request (one UTF-8 line; the encoded line without its newline is at most 1 MiB):
 
 ```json
 {"v":1,"id":"4242-918273645-1","delivery":"draft","urgency":"followUp","text":"src/a.ts:10-24\n"}
@@ -62,14 +62,28 @@ the render the paste needs to become visible.
 
 ## Idempotency
 
-The server keeps the last 64 responses by `id`. A request whose `id` it has answered gets the
-stored response again, and nothing is delivered twice. relay.nvim does not retry on its own;
-the cache is there so that a retry, whoever sends it, is safe.
+The server keeps the last 64 *successful* responses by `id`. A request whose `id` was already
+delivered gets the stored response again, and nothing is delivered twice. A refusal is not
+remembered: nothing was delivered, so a retry with the same `id` is tried afresh. relay.nvim
+does not retry on its own; the cache is there so that a retry, whoever sends it, is safe.
 
 ## Limits and timeouts
 
-- Requests over 1 MiB are refused with `too-large` as soon as the limit is crossed.
+- A request line over 1 MiB is refused with `too-large` as soon as the limit is crossed.
+  The limit is on the encoded line, so JSON escaping counts; relay.nvim measures the line
+  itself and refuses before connecting.
 - The server drops a connection that stays idle for 5 s.
-- relay.nvim gives up after `timeout_ms` (default 3000) and reports `transport_failed`. A
-  refused connection or a missing socket file is reported as `target_gone`, and the tab's pin
-  is cleared.
+- relay.nvim waits `timeout_ms` (default 3000). Not connected and written by then:
+  `transport_failed`. Written but unanswered: `unconfirmed`, since the session may have
+  delivered it.
+- A missing socket file (`ENOENT`) or a refused connection (`ECONNREFUSED`) means the session
+  is gone: `target_gone`, and the tab's pin is cleared. Any other connect error (`EACCES`, …)
+  is `transport_failed`.
+
+## Fixtures
+
+`tests/fixtures/protocol-v1.json` holds request, malformed-request and response lines with
+what each side must make of them. The extension keeps a byte-identical copy in
+`pi/extensions/nvim-relay/fixtures/` and tests its parser and encoder against it; relay.nvim
+tests its builder and parser against the original. Change the fixture, both copies and both
+sides together.

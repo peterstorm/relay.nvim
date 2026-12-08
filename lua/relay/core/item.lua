@@ -21,6 +21,7 @@ local result = require("relay.core.result")
 ---@field on_disk boolean the path is a readable regular file
 ---@field range relay.Range? nil = the whole buffer
 ---@field text string the selected text, exact (charwise selections honoured)
+---@field partial boolean the selection cuts through lines, so a line range would lose it
 ---@field force_text boolean
 
 local M = {}
@@ -72,10 +73,11 @@ local function origin_of(s)
   return s.modified and (shown .. " (unsaved)") or shown
 end
 
+---A ref says only `path:first-last`, so it is honest only for whole saved lines.
 ---@param s relay.Snapshot
 ---@return boolean
 local function is_referable(s)
-  return not s.force_text and s.buftype == "" and s.path ~= nil and s.on_disk and not s.modified
+  return not s.force_text and not s.partial and s.buftype == "" and s.path ~= nil and s.on_disk and not s.modified
 end
 
 ---@param s relay.Snapshot

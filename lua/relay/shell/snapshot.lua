@@ -28,6 +28,7 @@ local function base(buf, force_text)
     on_disk = on_disk,
     range = nil,
     text = "",
+    partial = false,
     force_text = force_text,
   }
 end
@@ -55,7 +56,8 @@ function M.whole(buf, force_text)
 end
 
 ---The live visual selection, exact for charwise and blockwise modes. Call while still in
----Visual mode (from an `x` mapping), before leaving it.
+---Visual mode (from an `x` mapping), before leaving it. A charwise or blockwise selection
+---that does not cover its lines whole is marked partial, so it travels as text.
 ---@param buf integer
 ---@param force_text boolean
 ---@return relay.Snapshot
@@ -64,6 +66,8 @@ function M.visual(buf, force_text)
   local from, to = vim.fn.getpos("v"), vim.fn.getpos(".")
   s.range = item.range(from[2], to[2])
   s.text = table.concat(vim.fn.getregion(from, to, { type = vim.fn.mode() }), "\n")
+  local whole_lines = table.concat(vim.api.nvim_buf_get_lines(buf, s.range.first - 1, s.range.last, false), "\n")
+  s.partial = s.text ~= whole_lines
   return s
 end
 

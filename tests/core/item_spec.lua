@@ -10,6 +10,7 @@ local function snap(over)
     on_disk = true,
     range = item.range(10, 24),
     text = "const x = 1",
+    partial = false,
     force_text = false,
   }, over or {})
   -- vim.NIL unsets a field (tbl_extend cannot carry nil).
@@ -93,6 +94,11 @@ describe("item.from_snapshot", function()
 
   it("refuses a blank text selection", function()
     eq({ ok = false, error = { kind = "empty_selection" } }, item.from_snapshot(snap({ path = vim.NIL, text = "  \n\t" })))
+  end)
+
+  it("sends a selection that cuts through lines as text, even from a clean file", function()
+    local r = item.from_snapshot(snap({ partial = true, text = "x = 1" }))
+    eq({ kind = "text", origin = "src/foo.ts", range = { first = 10, last = 24 }, lang = "typescript", text = "x = 1" }, r.value)
   end)
 
   it("still refs an empty clean file (the agent reads it)", function()

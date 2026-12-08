@@ -13,15 +13,22 @@ function M.empty()
   return { items = {} }
 end
 
+---@param items relay.Item[]
+---@param it relay.Item
+---@return boolean
+local function holds(items, it)
+  return vim.iter(items):any(function(held)
+    return item.equal(held, it)
+  end)
+end
+
 ---Adding an item the basket already holds changes nothing (idempotent).
 ---@param basket relay.Basket
 ---@param it relay.Item
 ---@return relay.Basket
 function M.add(basket, it)
-  for _, held in ipairs(basket.items) do
-    if item.equal(held, it) then
-      return basket
-    end
+  if holds(basket.items, it) then
+    return basket
   end
   local items = vim.list_extend({}, basket.items)
   items[#items + 1] = it
@@ -52,9 +59,7 @@ end
 ---@return relay.Basket
 function M.without(basket, sent)
   local items = vim.tbl_filter(function(held)
-    return not vim.iter(sent):any(function(s)
-      return item.equal(s, held)
-    end)
+    return not holds(sent, held)
   end, basket.items)
   return { items = items }
 end

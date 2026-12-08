@@ -14,16 +14,26 @@ M.MAX_BYTES = 1024 * 1024
 ---@field urgency relay.Urgency
 ---@field text string
 
+---The request as it goes on the wire, without the newline.
+---@param request relay.Request
+---@return string
+function M.encode(request)
+  return vim.json.encode(request)
+end
+
+---The server caps the encoded line, not the text: escaping and the envelope count too.
 ---@param id string
 ---@param payload relay.Payload
 ---@param text string the rendered payload
 ---@return relay.Result Request
 function M.request(id, payload, text)
   assert(id ~= "", "a request needs an id")
-  if #text > M.MAX_BYTES then
-    return result.err({ kind = "rejected", message = ("message is %d bytes; the limit is %d"):format(#text, M.MAX_BYTES) })
+  local request = { v = M.VERSION, id = id, delivery = payload.delivery, urgency = payload.urgency, text = text }
+  local size = #M.encode(request)
+  if size > M.MAX_BYTES then
+    return result.err({ kind = "rejected", message = ("message is %d bytes encoded; the limit is %d"):format(size, M.MAX_BYTES) })
   end
-  return result.ok({ v = M.VERSION, id = id, delivery = payload.delivery, urgency = payload.urgency, text = text })
+  return result.ok(request)
 end
 
 ---@param line string one response line, without its newline

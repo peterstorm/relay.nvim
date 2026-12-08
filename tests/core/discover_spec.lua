@@ -11,11 +11,15 @@ local function probe(over)
     cwd = "/home/u/proj",
     home = HOME,
     own_pane = nil,
-    tmux = nil,
+    tmux = { kind = "absent" },
     registrations = {},
     terminals = {},
     claude_commands = { "claude", ".claude-wrapped" },
   }, over or {})
+end
+
+local function panes(raw)
+  return { kind = "panes", raw = raw }
 end
 
 local function pi_reg(pid, cwd, extra)
@@ -66,69 +70,111 @@ describe("discover.cwd_rank", function()
   it("never matches $HOME or / as an ancestor", function()
     eq(nil, discover.cwd_rank(HOME, "/home/u/proj", HOME))
     eq(nil, discover.cwd_rank("/", "/home/u/proj", HOME))
-    eq(0, discover.cwd_rank(HOME, HOME, HOME))
+    eq(0, discover.cwd_rank(HOME, HOME, HOME), "but $HOME is fine as the exact cwd")
+    eq(0, discover.cwd_rank("/", "/", HOME), "and so is /")
   end)
 end)
 
 describe("discover.rank and resolve", function()
-  local tmux = table.concat({
+  local tmux = panes(table.concat({
     pane("%1", "@1", "claude", "/home/u/other", "0:1.0"),
     pane("%2", "@2", "claude", "/home/u/proj", "0:2.0"),
     pane("%3", "@3", ".claude-wrapped", "/home/u/proj", "0:3.0"),
     pane("%4", "@3", "nvim", "/home/u/proj", "0:3.1"),
     pane("%5", "@1", "zsh", "/home/u/proj", "0:1.1"),
-  }, "\n")
+  }, "\n"))
+
+  local function keys(list)
+    return vim.tbl_map(discover.key, list)
+  end
 
   it("finds only Claude panes, matching ones first, same window breaking the tie", function()
-    local ranked, matched = discover.rank(probe({ tmux = tmux, own_pane = "%4" }))
-    eq({ "tmux:%3", "tmux:%2", "tmux:%1" }, vim.tbl_map(discover.key, ranked))
-    eq(2, matched)
+    local ranking = discover.rank(probe({ tmux = tmux, own_pane = "%4" }))
+    eq({ "tmux:%3", "tmux:%2" }, keys(ranking.matching))
+    eq({ "tmux:%1" }, keys(ranking.others))
+    eq({ "tmux:%3", "tmux:%2", "tmux:%1" }, keys(discover.all(ranking)))
   end)
 
   it("includes live Pi sessions and skips dead ones", function()
-    local ranked, matched = discover.rank(probe({
+    local ranking = discover.rank(probe({
       registrations = {
         { decoded = pi_reg(10, "/home/u/proj"), alive = true },
         { decoded = pi_reg(11, "/home/u/proj"), alive = false },
       },
     }))
-    eq({ "pi:/run/relay/pi-10.sock" }, vim.tbl_map(discover.key, ranked))
-    eq(1, matched)
+    eq({ "pi:/run/relay/pi-10.sock" }, keys(ranking.matching))
+    eq({}, ranking.others)
   end)
 
   it("finds Claude in a Neovim terminal", function()
-    local ranked = discover.rank(probe({ terminals = { { bufnr = 7, chan = 3, cwd = "/home/u/proj", commands = { "zsh", ".claude-wrapped" } }, { bufnr = 8, chan = 4, commands = { "zsh" } } } }))
-    eq({ "term:7" }, vim.tbl_map(discover.key, ranked))
+    local ranking = discover.rank(probe({ terminals = { { bufnr = 7, chan = 3, cwd = "/home/u/proj", commands = { "zsh", ".claude-wrapped" } }, { bufnr = 8, chan = 4, commands = { "zsh" } } } }))
+    eq({ "term:7" }, keys(discover.all(ranking)))
+  end)
+
+  it("counts a terminal whose cwd is unknown as matching", function()
+    local ranking = discover.rank(probe({ terminals = { { bufnr = 9, chan = 5, commands = { "claude" } } } }))
+    eq({ "term:9" }, keys(ranking.matching))
   end)
 
   it("uses the single match", function()
-    local ranked, matched = discover.rank(probe({ tmux = pane("%2", "@2", "claude", "/home/u/proj") }))
-    eq({ kind = "use", target = ranked[1] }, discover.resolve(nil, ranked, matched))
+    local ranking = discover.rank(probe({ tmux = panes(pane("%2", "@2", "claude", "/home/u/proj")) }))
+    eq({ kind = "use", target = ranking.matching[1] }, discover.resolve(nil, ranking))
   end)
 
-  it("asks when several match", function()
-    local ranked, matched = discover.rank(probe({ tmux = tmux }))
-    local r = discover.resolve(nil, ranked, matched)
+  it("asks when several match, offering only the matching ones", function()
+    local r = discover.resolve(nil, discover.rank(probe({ tmux = tmux })))
     eq("pick", r.kind)
-    eq(2, #r.options)
+    eq({ "tmux:%2", "tmux:%3" }, keys(r.options))
   end)
 
   it("honours a live pin, even one that does not match the cwd", function()
-    local ranked, matched = discover.rank(probe({ tmux = tmux }))
-    eq("tmux:%1", discover.key(discover.resolve("tmux:%1", ranked, matched).target))
+    eq("tmux:%1", discover.key(discover.resolve("tmux:%1", discover.rank(probe({ tmux = tmux }))).target))
   end)
 
   it("ignores a pin whose session is gone", function()
-    local ranked, matched = discover.rank(probe({ tmux = pane("%2", "@2", "claude", "/home/u/proj") }))
-    eq("tmux:%2", discover.key(discover.resolve("tmux:%9", ranked, matched).target))
+    local ranking = discover.rank(probe({ tmux = panes(pane("%2", "@2", "claude", "/home/u/proj")) }))
+    eq("tmux:%2", discover.key(discover.resolve("tmux:%9", ranking).target))
   end)
 
   it("reports none when nothing matches", function()
-    local ranked, matched = discover.rank(probe({ tmux = pane("%1", "@1", "claude", "/home/u/other") }))
-    eq({ kind = "none" }, discover.resolve(nil, ranked, matched))
+    eq({ kind = "none" }, discover.resolve(nil, discover.rank(probe({ tmux = panes(pane("%1", "@1", "claude", "/home/u/other")) }))))
   end)
 
   it("is a no-op world without tmux", function()
     eq({ kind = "none" }, discover.resolve(nil, discover.rank(probe())))
+  end)
+
+  it("says why when tmux could not be read", function()
+    local ranking = discover.rank(probe({ tmux = { kind = "failed", reason = "permission denied" } }))
+    eq({ kind = "none", hint = "tmux: permission denied" }, discover.resolve(nil, ranking))
+  end)
+
+  it("partitions every target exactly once (property)", function()
+    property(200, function(rand)
+      local rows, regs = {}, {}
+      local dirs = { "/home/u/proj", "/home/u/proj/src", "/home/u", "/", "/home/u/other", "/home/u/projx" }
+      for i = 1, rand(0, 6) do
+        local cmd = ({ "claude", "zsh", ".claude-wrapped" })[rand(1, 3)]
+        rows[#rows + 1] = pane("%" .. i, "@" .. rand(1, 3), cmd, dirs[rand(1, #dirs)])
+      end
+      for i = 1, rand(0, 3) do
+        regs[#regs + 1] = { decoded = pi_reg(100 + i, dirs[rand(1, #dirs)]), alive = rand(1, 2) == 1 }
+      end
+      return { cwd = dirs[rand(1, 2)], tmux = panes(table.concat(rows, "\n")), registrations = regs, own_pane = "%" .. rand(1, 6) }
+    end, function(case)
+      local p = probe(case)
+      local ranking = discover.rank(p)
+      local want = keys(discover.targets(p))
+      local got = keys(discover.all(ranking))
+      table.sort(want)
+      table.sort(got)
+      eq(want, got, "same targets")
+      for _, t in ipairs(ranking.matching) do
+        truthy(discover.cwd_rank(t.cwd, p.cwd, p.home) ~= nil, "matching ones match")
+      end
+      for _, t in ipairs(ranking.others) do
+        eq(nil, discover.cwd_rank(t.cwd, p.cwd, p.home), "others do not")
+      end
+    end)
   end)
 end)

@@ -19,12 +19,14 @@ Three modes, each on its own key (default prefix `<leader>a`):
   ask     `<leader>aa`  Pick a preset question or type one; submitted at once.
   basket  `<leader>ab`  Collect; `<leader>aB` sends everything as one message.
 
-In Visual mode the keys send the selection, exactly as selected. In Normal mode
-they send the whole buffer. `<leader>aS` and `<leader>aA` force the text inline.
+In Visual mode the keys send the selection. In Normal mode they send the whole
+buffer. `<leader>aS` and `<leader>aA` force the text inline.
 
-A clean, saved file is sent as a location ("src/foo.ts:10-24") that the agent
-reads itself. Unsaved edits, scratch buffers, help pages and terminal output are
-sent inline as a fenced block under their origin.
+Whole lines of a clean, saved file are sent as a location ("src/foo.ts:10-24")
+that the agent reads itself. Unsaved edits, scratch buffers, help pages,
+terminal output, and a charwise or blockwise selection that cuts through its
+lines are sent inline, exactly as selected, as a fenced block under their
+origin.
 
 ==============================================================================
 2. COMMANDS                                                  *relay-commands*
@@ -43,8 +45,8 @@ sent inline as a fenced block under their origin.
     Add to the basket. Adding an item already there changes nothing.
 
 :RelayFlush [question]                                           *:RelayFlush*
-    Send the basket as one message. Items leave the basket only once
-    delivered; anything added meanwhile stays.
+    Send the basket as one message. Sent items leave the basket only once
+    delivery is confirmed; anything added meanwhile stays.
 
 :RelayBasket                                                    *:RelayBasket*
     Show the basket in the quickfix list.
@@ -66,9 +68,16 @@ Claude Code in a |:terminal|      reached with |chansend()|
 Pi, any terminal                reached through the nvim-relay extension's
                                 socket (see docs/protocol.md)
 
-A session matches when its cwd is Neovim's cwd or an ancestor of it ($HOME and
-/ excepted). One match is used and pinned to the tab; several open a picker;
-none is an error pointing at |:RelayTarget|.
+A session matches when its cwd is Neovim's cwd or an ancestor of it. $HOME and
+/ never count as ancestors, only as Neovim's own cwd. Claude in a |:terminal|
+of this Neovim always matches when its cwd cannot be read (from /proc on
+Linux, with lsof on macOS). One match is used and pinned to the tab; several open a picker;
+none is an error pointing at |:RelayTarget|, naming the reason when tmux is
+installed but could not be read.
+
+A session that has gone away drops the tab's pin. A Pi session that takes a
+request but does not answer within `timeout_ms` is reported as unconfirmed:
+the message may have arrived, so look before sending again.
 
 ==============================================================================
 4. CONFIGURATION                                               *relay-config*
@@ -92,8 +101,14 @@ Run |:checkhealth| relay to see what is reachable.
 
 relay.send({items}, {opts}, {on_done})                          *relay.send()*
     Send items to the tab's session. {opts}: `delivery` ("draft"|"submit"),
-    `question`, `urgency` ("followUp"|"steer"). {on_done} gets a result
-    table: `{ ok = true }` or `{ ok = false, error = { kind = ... } }`.
+    `question`, `urgency` ("followUp"|"steer"). {on_done} is called exactly
+    once with a result table: `{ ok = true }` or
+    `{ ok = false, error = { kind = ... } }`, the kinds being those in
+    lua/relay/core/result.lua ("cancelled" when the picker was dismissed).
+
+relay.flush([{question}], [{on_done}])                          *relay.flush()*
+    Send the basket as one message; sent items leave it only on success.
+    {on_done} as for |relay.send()|.
 
 relay.basket()                                                *relay.basket()*
     The current basket: `{ items = { ... } }`.

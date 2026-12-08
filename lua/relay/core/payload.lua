@@ -30,7 +30,7 @@ function M.new(items, opts)
   local urgency = opts.urgency or "followUp"
   assert(URGENCIES[urgency], "urgency must be followUp or steer")
   if #items == 0 then
-    return result.err({ kind = "empty_basket" })
+    return result.err({ kind = "nothing_to_send" })
   end
   local question = opts.question and vim.trim(opts.question) or nil
   if question == "" then
