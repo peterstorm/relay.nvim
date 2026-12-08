@@ -56,6 +56,30 @@ function M.key(t)
   error("unreachable transport: " .. tostring(t.transport))
 end
 
+---@alias relay.TargetKey
+---| { kind: "pi", socket: string }
+---| { kind: "tmux", pane: string }
+---| { kind: "term", bufnr: integer }
+
+---What a key from M.key names, or nil for anything M.key never makes. The one reader of the
+---key grammar: reply matching and the reply context go through it.
+---@param key string?
+---@return relay.TargetKey?
+function M.parse_key(key)
+  if type(key) ~= "string" then
+    return nil
+  end
+  local kind, rest = key:match("^(%a+):(.+)$")
+  if kind == "pi" then
+    return { kind = "pi", socket = rest }
+  elseif kind == "tmux" then
+    return { kind = "tmux", pane = rest }
+  elseif kind == "term" and rest:match("^%d+$") then
+    return { kind = "term", bufnr = tonumber(rest) }
+  end
+  return nil
+end
+
 ---@param path string
 ---@param home string
 ---@return string

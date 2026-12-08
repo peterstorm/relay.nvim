@@ -88,6 +88,10 @@ describe("item.from_snapshot", function()
     eq("help:lsp.txt", r.value.origin)
   end)
 
+  it("labels a quote from the reply view as the agent's own answer", function()
+    eq("your earlier answer", item.from_snapshot(snap({ buftype = "nofile", path = "relay://replies/3" })).value.origin)
+  end)
+
   it("labels terminal output", function()
     eq("terminal", item.from_snapshot(snap({ buftype = "terminal", path = "term://~//123:bash" })).value.origin)
   end)

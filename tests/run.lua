@@ -6,6 +6,23 @@ package.path = table.concat({ root .. "/lua/?.lua", root .. "/lua/?/init.lua", r
 vim.opt.rtp:prepend(root)
 vim.cmd("filetype on") -- `nvim -l` skips it; real editors have it
 
+-- Hermetic: no plugins from this machine's data directory (site/, pack/), only the
+-- optional ones below.
+local data = vim.fn.stdpath("data") .. "/"
+vim.opt.rtp = vim.tbl_filter(function(p)
+  return p == root or not vim.startswith(p .. "/", data) -- keep this checkout wherever it lives
+end, vim.opt.rtp:get())
+vim.opt.packpath = {}
+
+-- Optional plugins some specs drive (telescope.nvim, plenary.nvim): checkouts under
+-- tests/deps/ (what CI clones), or directories listed in $RELAY_TEST_RTP (colon-separated).
+for _, dir in ipairs(vim.fn.globpath(root .. "/tests/deps", "*", false, true)) do
+  vim.opt.rtp:prepend(dir)
+end
+for dir in (vim.env.RELAY_TEST_RTP or ""):gmatch("[^:]+") do
+  vim.opt.rtp:prepend(dir)
+end
+
 local filter = _G.arg and _G.arg[1] or nil
 local passed, failed, failures = 0, 0, {}
 local stack = {}
@@ -74,7 +91,9 @@ function _G.property(n, gen, prop)
   end
 end
 
-local specs = vim.fn.globpath(root .. "/tests", "**/*_spec.lua", false, true)
+local specs = vim.tbl_filter(function(f)
+  return not f:find("/tests/deps/", 1, true) -- the optional plugins' own specs are not ours
+end, vim.fn.globpath(root .. "/tests", "**/*_spec.lua", false, true))
 table.sort(specs)
 for _, spec in ipairs(specs) do
   local ok, e = xpcall(dofile, debug.traceback, spec)

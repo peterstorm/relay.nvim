@@ -1,0 +1,56 @@
+{
+  "valid": [
+    {
+      "name": "pi, every field",
+      "file": "pi-2036448.1765190000000.k3x9.json",
+      "record": {"v":1,"agent":"pi","session":"pi-2036448","at":1765190000000,"cwd":"/home/u/proj","socket":"/run/user/1000/relay/pi-2036448.sock","tmuxPane":"%3","prompt":"Explain this\n\nsrc/a.ts:1-20","text":"The function parses the header.","aborted":false,"truncated":false}
+    },
+    {
+      "name": "pi, the least",
+      "file": "pi-7.1765190000001.a.json",
+      "record": {"v":1,"agent":"pi","session":"pi-7","at":1765190000001,"cwd":"/p","socket":"/tmp/relay-501/pi-7.sock","text":"ok"}
+    },
+    {
+      "name": "claude in a tmux pane",
+      "file": "claude-7f3c2a10-1b2c-4d5e-8f90-0123456789ab.1765190000002.zz9.json",
+      "record": {"v":1,"agent":"claude","session":"claude-7f3c2a10-1b2c-4d5e-8f90-0123456789ab","at":1765190000002,"cwd":"/home/u/proj","tmuxPane":"%12","prompt":"Review this for bugs","text":"Two issues:\n\n1. `x` can be nil."}
+    },
+    {
+      "name": "claude in a Neovim terminal, interrupted, multibyte",
+      "file": "claude-s1.1765190000003.n0nce.json",
+      "record": {"v":1,"agent":"claude","session":"claude-s1","at":1765190000003,"cwd":"/home/u/proj","nvim":"/run/user/1000/nvim.4242.0","pids":[51234,51200,4242],"text":"Ærlig talt: 漢字 ✓","aborted":true}
+    }
+  ],
+  "invalid": [
+    {"name": "another version", "record": {"v":2,"agent":"pi","session":"pi-7","at":1765190000000,"cwd":"/p","socket":"/s","text":"t"}},
+    {"name": "an unknown agent", "record": {"v":1,"agent":"gpt","session":"x","at":1765190000000,"cwd":"/p","text":"t"}},
+    {"name": "pi without its socket", "record": {"v":1,"agent":"pi","session":"pi-7","at":1765190000000,"cwd":"/p","text":"t"}},
+    {"name": "claude with a socket", "record": {"v":1,"agent":"claude","session":"claude-s","at":1765190000000,"cwd":"/p","socket":"/s","text":"t"}},
+    {"name": "pi with nvim", "record": {"v":1,"agent":"pi","session":"pi-7","at":1765190000000,"cwd":"/p","socket":"/s","nvim":"/n","text":"t"}},
+    {"name": "a session with a dot", "record": {"v":1,"agent":"claude","session":"claude.s","at":1765190000000,"cwd":"/p","text":"t"}},
+    {"name": "a fractional time", "record": {"v":1,"agent":"claude","session":"claude-s","at":1.5,"cwd":"/p","text":"t"}},
+    {"name": "time zero", "record": {"v":1,"agent":"claude","session":"claude-s","at":0,"cwd":"/p","text":"t"}},
+    {"name": "a relative cwd", "record": {"v":1,"agent":"claude","session":"claude-s","at":1765190000000,"cwd":"p","text":"t"}},
+    {"name": "blank text", "record": {"v":1,"agent":"claude","session":"claude-s","at":1765190000000,"cwd":"/p","text":" \n\t"}},
+    {"name": "a pane without %", "record": {"v":1,"agent":"claude","session":"claude-s","at":1765190000000,"cwd":"/p","tmuxPane":"3","text":"t"}},
+    {"name": "a pid that is not an integer", "record": {"v":1,"agent":"claude","session":"claude-s","at":1765190000000,"cwd":"/p","pids":[1,"2"],"text":"t"}},
+    {"name": "aborted as a string", "record": {"v":1,"agent":"claude","session":"claude-s","at":1765190000000,"cwd":"/p","aborted":"yes","text":"t"}},
+    {"name": "a time without 13 digits", "record": {"v":1,"agent":"claude","session":"claude-s","at":1,"cwd":"/p","text":"t"}},
+    {"name": "seventeen pids", "record": {"v":1,"agent":"claude","session":"claude-s","at":1765190000000,"cwd":"/p","pids":[101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117],"text":"t"}},
+    {"name": "pids as an object", "record": {"v":1,"agent":"claude","session":"claude-s","at":1765190000000,"cwd":"/p","pids":{"a":1},"text":"t"}},
+    {"name": "an empty nvim", "record": {"v":1,"agent":"claude","session":"claude-s","at":1765190000000,"cwd":"/p","nvim":"","text":"t"}},
+    {"name": "not an object", "record": [1,2,3]}
+  ],
+  "names": [
+    {"file": "pi-7.1765190000001.a.json", "session": "pi-7", "at": 1765190000001},
+    {"file": "claude-s1.1765190000003.n0nce.json", "session": "claude-s1", "at": 1765190000003},
+    {"file": ".pi-7.1765190000001.a.json.tmp", "session": null},
+    {"file": "pi-7.176519.a.json", "session": null},
+    {"file": "pi-7.1765190000001.A.json", "session": null},
+    {"file": "pi.7.1765190000001.a.json", "session": null},
+    {"file": "nvim-4242.json", "session": null},
+    {"file": "sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss.1765190000001.a.json", "session": null},
+    {"file": "pi-7.1765190000001.abcdefghijklmnopq.json", "session": null},
+    {"file": "ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss.1765190000001.abcdefghijklmnop.json", "session": "ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss", "at": 1765190000001}
+  ]
+}

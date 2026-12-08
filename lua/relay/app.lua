@@ -7,7 +7,11 @@ local discover = require("relay.core.discover")
 local item = require("relay.core.item")
 local payload = require("relay.core.payload")
 local render = require("relay.core.render")
+local reply = require("relay.core.reply")
 local result = require("relay.core.result")
+
+local HISTORY = 500 -- replies kept in memory, newest
+local VIEW_REPLIES = 50 -- replies shown in a tab's view, newest
 
 ---One transport. Every adapter takes the same arguments and answers exactly once.
 ---@class relay.Adapter
@@ -17,11 +21,35 @@ local result = require("relay.core.result")
 ---@class relay.Ports
 ---@field probe fun(config: relay.Config): relay.Probe
 ---@field adapters table<string, relay.Adapter> keyed by `target.transport`
----@field pick_target fun(options: relay.Target[], prompt: string, cb: fun(target: relay.Target?))
+---@field pick_target fun(options: relay.Target[], prompt: string, cb: fun(target: relay.Target?), extras: relay.PickExtras)
 ---@field ask_question fun(presets: string[], allow_none: boolean, cb: fun(answer: relay.Answer))
----@field show_basket fun(b: relay.Basket)
----@field pin { get: fun(): string?, set: fun(key: string?) } the tab's pinned target key
+---@field show_basket fun(b: relay.Basket, actions: relay.BasketActions)
+---@field pick_reply fun(replies: relay.Reply[], cb: fun(r: relay.Reply?))
+---@field pin { get: fun(): string?, set: fun(key: string?) } the current tab's pinned target key
+---@field tabs fun(): { tab: integer, pin: string? }[] every tab, with its pin
+---@field tab fun(): integer the current tab
+---@field view relay.ViewPort
+---@field reply_context fun(key: string): relay.ReplyContext what matching a reply to `key` needs
+---@field now fun(): integer milliseconds since the epoch
+---@field clock fun(at: integer): string a reply's time, for headings
 ---@field notify fun(msg: string, level: integer)
+
+---What a picker may show beside each target.
+---@class relay.PickExtras
+---@field last_reply fun(target: relay.Target): relay.Reply?
+
+---What the basket view can do to the basket.
+---@class relay.BasketActions
+---@field drop fun(index: integer)
+---@field clear fun()
+---@field flush fun()
+
+---@class relay.ViewPort
+---@field render fun(tab: integer, title: string, lines: string[], sections: relay.ReplySection[])
+---@field open fun(tab: integer, focus: boolean)
+---@field close fun(tab: integer)
+---@field is_open fun(tab: integer): boolean
+---@field show_one fun(r: relay.Reply, lines: string[])
 
 ---@class relay.App
 ---@field send fun(items: relay.Item[], opts: relay.PayloadOptions, on_done: fun(r: relay.Result)?)
@@ -35,6 +63,11 @@ local result = require("relay.core.result")
 ---@field basket fun(): relay.Basket
 ---@field pick_target fun()
 ---@field status fun(): string
+---@field on_replies fun(list: relay.Reply[]) new replies from the reply source
+---@field toggle_replies fun()
+---@field reply_history fun()
+---@field replies fun(): relay.Reply[] every reply heard, oldest first
+---@field stray fun(servername: string): relay.Reply[] terminal replies to this Neovim no tab claims
 
 local M = {}
 
@@ -47,6 +80,18 @@ local function noop() end
 function M.new(config, ports, initial)
   local held = initial or basket.empty()
   local app = {}
+  ---@type relay.Reply[] oldest first
+  local history = {}
+  local known = {} ---@type table<string, true> reply names in history
+  local labels = {} ---@type table<string, string> target key → label, as last seen
+  ---A tab that sent recently opens its view on the first reply that answers it.
+  local armed = {} ---@type table<integer, relay.Armed>
+  ---What a picker may show beside each target. A wrapper: app.last_reply is defined below.
+  local extras = {
+    last_reply = function(t)
+      return app.last_reply(t)
+    end,
+  }
 
   local function notify_err(e)
     ports.notify("relay: " .. result.describe(e), vim.log.levels.ERROR)
@@ -66,9 +111,55 @@ function M.new(config, ports, initial)
     on_done(result.err(e))
   end
 
+  ---The replies in `list` that belong to the session pinned as `key`.
+  ---@param key string
+  ---@param list relay.Reply[]
+  ---@param ctx relay.ReplyContext? already looked up for `key`
+  ---@return relay.Reply[]
+  local function belonging(key, list, ctx)
+    ctx = ctx or ports.reply_context(key)
+    return vim.tbl_filter(function(r)
+      return reply.belongs(r, key, ctx)
+    end, list)
+  end
+
+  ---@param key string
+  ---@return relay.Reply[] oldest first, at most VIEW_REPLIES
+  local function replies_for(key)
+    local mine = belonging(key, history)
+    return vim.list_slice(mine, math.max(1, #mine - VIEW_REPLIES + 1))
+  end
+
+  ---Redraw a tab's reply view for the session it is pinned to.
+  ---@param tab integer
+  ---@param key string?
+  local function refresh_view(tab, key)
+    if key == nil then
+      return ports.view.render(tab, "no session", { "_This tab has no session yet. Send something, or pin one._" }, {})
+    end
+    local label = labels[key] or key
+    local list = replies_for(key)
+    if #list == 0 then
+      return ports.view.render(tab, label, {
+        ("_No replies yet from %s._"):format(label),
+        "",
+        "_Each answer appears here when its turn finishes._",
+      }, {})
+    end
+    local lines, sections = reply.render(list, ports.clock)
+    ports.view.render(tab, label, lines, sections)
+  end
+
   ---@param target relay.Target
   local function pin(target)
-    ports.pin.set(discover.key(target))
+    local key = discover.key(target)
+    labels[key] = target.label
+    local changed = ports.pin.get() ~= key
+    ports.pin.set(key)
+    local tab = ports.tab()
+    if changed and ports.view.is_open(tab) then
+      refresh_view(tab, key)
+    end
   end
 
   ---Resolve the tab's target; `on_fail` hears no_target or cancelled.
@@ -87,7 +178,7 @@ function M.new(config, ports, initial)
         end
         pin(target)
         on_target(target)
-      end)
+      end, extras)
     elseif resolution.kind == "none" then
       on_fail({ kind = "no_target", cwd = probe.cwd, hint = resolution.hint })
     end
@@ -104,9 +195,13 @@ function M.new(config, ports, initial)
     local p = built.value
     with_target(function(target)
       local adapter = assert(ports.adapters[target.transport], "no adapter for transport " .. tostring(target.transport))
+      -- The tab and time of the send itself: the person may switch tabs while it is delivered,
+      -- and a quick agent may answer before the delivery callback runs.
+      local tab, since = ports.tab(), ports.now()
       adapter.deliver(target, p, render.render(p), config, function(r)
         if r.ok then
           notify_info("→ " .. target.label)
+          armed[tab] = { key = discover.key(target), since = since }
           return on_done(r)
         end
         -- A dead pinned session would swallow every later send; forget it.
@@ -201,7 +296,18 @@ function M.new(config, ports, initial)
   end
 
   function app.show_basket()
-    ports.show_basket(held)
+    ports.show_basket(held, {
+      drop = function(index)
+        app.drop(index)
+        if basket.size(held) > 0 then
+          app.show_basket()
+        end
+      end,
+      clear = app.clear,
+      flush = function()
+        app.flush()
+      end,
+    })
   end
 
   function app.drop(index)
@@ -234,6 +340,119 @@ function M.new(config, ports, initial)
       if target then
         pin(target)
         notify_info("pinned " .. target.label)
+      end
+    end, extras)
+  end
+
+  ---The newest reply heard from a target, for pickers.
+  ---@param target relay.Target
+  ---@return relay.Reply?
+  function app.last_reply(target)
+    local list = replies_for(discover.key(target))
+    return list[#list]
+  end
+
+  function app.replies()
+    return history
+  end
+
+  ---Claude replies from a terminal of this Neovim (`nvim` is our servername) that no tab's pin
+  ---claims: the terminal is not pinned, or its process tree no longer leads to the hook.
+  function app.stray(servername)
+    local tabs = ports.tabs()
+    return vim.tbl_filter(function(r)
+      if r.nvim == nil or r.nvim ~= servername then
+        return false
+      end
+      for _, t in ipairs(tabs) do
+        if t.pin and #belonging(t.pin, { r }) > 0 then
+          return false
+        end
+      end
+      return true
+    end, history)
+  end
+
+  ---New replies from the reply source: remember them, update every tab's view they belong
+  ---to, and open the view of a tab whose send they answer.
+  function app.on_replies(list)
+    local fresh = vim.tbl_filter(function(r)
+      return not known[r.name]
+    end, list)
+    if #fresh == 0 then
+      return
+    end
+    for _, r in ipairs(fresh) do
+      known[r.name] = true
+    end
+    history = reply.chronological(vim.list_extend(vim.list_extend({}, history), fresh))
+    if #history > HISTORY then
+      for i = 1, #history - HISTORY do
+        known[history[i].name] = nil
+      end
+      history = vim.list_slice(history, #history - HISTORY + 1)
+    end
+    local tabs = ports.tabs()
+    local open_tabs = {} ---@type table<integer, true>
+    local contexts = {} ---@type table<string, relay.ReplyContext> one lookup per pinned key
+    for _, t in ipairs(tabs) do
+      open_tabs[t.tab] = true
+    end
+    for tab in pairs(armed) do
+      if not open_tabs[tab] then
+        armed[tab] = nil -- the tab closed before its answer came
+      end
+    end
+    for _, t in ipairs(tabs) do
+      local key = t.pin
+      if key and not contexts[key] then
+        contexts[key] = ports.reply_context(key)
+      end
+      local mine = key and belonging(key, fresh, contexts[key]) or {}
+      if #mine > 0 then
+        local answers = reply.answers(armed[t.tab], key, mine)
+        if answers then
+          armed[t.tab] = nil
+        end
+        if ports.view.is_open(t.tab) then
+          refresh_view(t.tab, key)
+        elseif answers and config.replies.auto_open then
+          refresh_view(t.tab, key)
+          ports.view.open(t.tab, false)
+        elseif answers then
+          notify_info(("%s replied · %sr to read"):format(mine[#mine].agent, config.prefix))
+        end
+      end
+    end
+  end
+
+  ---Show or hide this tab's reply view. With no session pinned, find one as a send would.
+  function app.toggle_replies()
+    local tab = ports.tab()
+    if ports.view.is_open(tab) then
+      return ports.view.close(tab)
+    end
+    local key = ports.pin.get()
+    if key then
+      refresh_view(tab, key)
+      return ports.view.open(tab, true)
+    end
+    with_target(function(target)
+      refresh_view(tab, discover.key(target))
+      ports.view.open(tab, true)
+    end, function(e)
+      fail(e, noop)
+    end)
+  end
+
+  ---Every reply heard, newest first, in a picker; the chosen one opens on its own.
+  function app.reply_history()
+    if #history == 0 then
+      return notify_info("no replies yet")
+    end
+    ports.pick_reply(vim.iter(history):rev():totable(), function(r)
+      if r then
+        ports.view.show_one(r, (reply.render({ r }, ports.clock)))
       end
     end)
   end

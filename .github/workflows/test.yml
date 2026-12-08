@@ -12,11 +12,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Telescope main needs Nvim 0.11; on 0.10 a user has the 0.1.8 release line.
         include:
-          - { os: ubuntu-latest, nvim: v0.10.4 }
-          - { os: ubuntu-latest, nvim: stable }
-          - { os: ubuntu-latest, nvim: nightly }
-          - { os: macos-latest, nvim: stable }
+          - { os: ubuntu-latest, nvim: v0.10.4, telescope: a0bbec21143c7bc5f8bb02e0005fa0b982edc026 } # 0.1.8
+          - { os: ubuntu-latest, nvim: stable, telescope: 427b576c16792edad01a92b89721d923c19ad60f }
+          - { os: ubuntu-latest, nvim: nightly, telescope: 427b576c16792edad01a92b89721d923c19ad60f }
+          - { os: macos-latest, nvim: stable, telescope: 427b576c16792edad01a92b89721d923c19ad60f }
     steps:
       - uses: actions/checkout@v4
       - uses: rhysd/action-setup-vim@v1
@@ -29,7 +30,12 @@ jobs:
       - name: tmux (macOS)
         if: runner.os == 'macOS'
         run: brew install tmux
+      - name: optional plugins the picker specs drive (pinned)
+        run: |
+          clone() { git clone -q --filter=blob:none "https://github.com/$1" "tests/deps/${1#*/}" && git -C "tests/deps/${1#*/}" checkout -q "$2"; }
+          clone nvim-lua/plenary.nvim 74b06c6c75e4eeb3108ec01852001636d85a932b
+          clone nvim-telescope/telescope.nvim ${{ matrix.telescope }}
       - name: suite
-        run: nvim -l tests/run.lua
+        run: RELAY_REQUIRE_TELESCOPE=1 nvim -l tests/run.lua
       - name: suite, other property inputs
-        run: RELAY_SEED=${{ github.run_id }} nvim -l tests/run.lua
+        run: RELAY_REQUIRE_TELESCOPE=1 RELAY_SEED=${{ github.run_id }} nvim -l tests/run.lua

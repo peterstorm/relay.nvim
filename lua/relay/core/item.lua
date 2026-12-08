@@ -66,6 +66,8 @@ local function origin_of(s)
     return "help:" .. basename(s.path)
   elseif s.buftype == "terminal" then
     return "terminal"
+  elseif s.path and s.path:match("^relay://replies/") then
+    return "your earlier answer" -- a follow-up quoting the reply view, sent to the same session
   elseif s.path == nil or s.path == "" then
     return "[No Name]"
   end

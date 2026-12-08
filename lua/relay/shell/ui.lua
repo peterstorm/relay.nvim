@@ -1,4 +1,8 @@
--- Interactive pieces: the target picker, the question prompt, the basket view.
+-- The native pickers: vim.ui.select / vim.ui.input and quickfix. Used when telescope.nvim
+-- cannot be loaded as the first picker opens (or ui.picker = "native");
+-- relay.shell.pickers_telescope is the richer twin, with previews.
+
+local present = require("relay.core.present")
 
 local M = {}
 
@@ -43,20 +47,33 @@ end
 function M.show_basket(basket)
   local entries = {}
   for i, it in ipairs(basket.items) do
+    local line = present.basket_line(i, it, vim.env.HOME)
     if it.kind == "ref" then
       entries[#entries + 1] = {
         filename = it.path,
         lnum = it.range and it.range.first or 1,
         end_lnum = it.range and it.range.last or nil,
-        text = ("[%d] ref"):format(i),
+        text = line,
       }
     else
-      local first_line = it.text:match("^[^\n]*")
-      entries[#entries + 1] = { text = ("[%d] %s: %s"):format(i, it.origin, first_line) }
+      entries[#entries + 1] = { text = line }
     end
   end
   vim.fn.setqflist({}, " ", { title = "relay basket", items = entries })
   vim.cmd(#entries > 0 and "copen" or "cclose")
+end
+
+---@param clock fun(at: integer): string
+---@return fun(list: relay.Reply[], cb: fun(r: relay.Reply?))
+function M.pick_reply(clock)
+  return function(list, cb)
+    vim.ui.select(list, {
+      prompt = "Replies",
+      format_item = function(r)
+        return present.reply_line(r, clock, vim.env.HOME)
+      end,
+    }, cb)
+  end
 end
 
 return M
