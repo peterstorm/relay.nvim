@@ -31,7 +31,9 @@ Capitals (`<leader>aS`, `<leader>aA`) and `!` force the text inline.
 ## Reference or text
 
 Whole lines of a clean, saved file on disk go as a location (`src/foo.ts:10-24`), and the
-agent reads it itself. Everything else goes inline as a fenced block under its origin:
+agent reads it itself. The path is relative to the directory the *agent* runs in, and absolute
+for a file outside it or when that directory is unknown: with Neovim in `~/proj/web` and Claude
+in `~/proj`, `src/foo.ts` goes as `web/src/foo.ts`. Everything else goes inline as a fenced block under its origin:
 unsaved edits (`src/foo.ts (unsaved)`), scratch buffers (`[No Name]`), `:help` pages
 (`help:lsp.txt`), terminal output, and a charwise or blockwise selection that cuts through
 its lines, which a line range could not express (sent exactly as selected).
@@ -52,7 +54,8 @@ is an error that points at `:RelayTarget`, which lists every live session, match
 first; when tmux is installed but could not be read, the error says why.
 
 Before pasting, the tmux path checks that the pane still runs Claude, so a pane that has gone
-back to a shell is refused rather than typed into. When a session has gone away, the tab's pin
+back to a shell is refused rather than typed into. A pane you scrolled up in (tmux's copy mode)
+is brought back to the bottom first, since copy mode would swallow the message's Enter. When a session has gone away, the tab's pin
 is dropped and the next send picks again. A Pi session that takes the request but does not
 answer within `timeout_ms` is reported as *unconfirmed*: the message may have arrived, so look
 before sending again (a basket flush keeps its items in that case).
@@ -87,7 +90,7 @@ loads it itself.
 
 ## Setup
 
-Requires Neovim 0.10 or later, on Linux or macOS. tmux is needed only to reach Claude in a
+Requires Neovim 0.10 or later, on Linux or macOS. tmux (3.2 or later) is needed only to reach Claude in a
 tmux pane; Pi needs the extension below.
 
 ```lua
@@ -122,6 +125,7 @@ Statusline: `require("relay").status()` returns `"relay 3"` while the basket hol
 local relay = require("relay")
 relay.send(items, { delivery = "submit", question = "Review these" }, function(result) end)
 -- items are relay.Item: { kind = "ref", path, range? } | { kind = "text", origin, lang, text, range? }
+-- a ref's path is absolute, or relative to Neovim's directory; the message names it for the agent's
 -- build them from a buffer with require("relay.shell.snapshot") + require("relay.core.item").from_snapshot
 -- the callback runs exactly once: { ok = true }, or { ok = false, error = { kind = ... } } with the
 -- kinds in lua/relay/core/result.lua (cancelled when the person dismissed the target picker)

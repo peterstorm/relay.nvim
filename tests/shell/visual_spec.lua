@@ -68,6 +68,6 @@ describe("snapshot.visual (real Visual mode)", function()
     vim.api.nvim_feedkeys(vim.keycode("gg0wve<F9>"), "x", false)
     local it_ = item.from_snapshot(captured).value
     vim.cmd("bwipeout!")
-    eq({ kind = "text", origin = "v.lua", range = { first = 1, last = 1 }, lang = "lua", text = "beta" }, it_)
+    eq({ kind = "text", origin = { path = dir .. "/v.lua", unsaved = false }, range = { first = 1, last = 1 }, lang = "lua", text = "beta" }, it_)
   end)
 end)

@@ -198,7 +198,7 @@ function M.new(config, ports, initial)
       -- The tab and time of the send itself: the person may switch tabs while it is delivered,
       -- and a quick agent may answer before the delivery callback runs.
       local tab, since = ports.tab(), ports.now()
-      adapter.deliver(target, p, render.render(p), config, function(r)
+      adapter.deliver(target, p, render.render(p, target.cwd), config, function(r)
         if r.ok then
           notify_info("→ " .. target.label)
           armed[tab] = { key = discover.key(target), since = since }

@@ -25,7 +25,9 @@ In Visual mode the keys send the selection. In Normal mode they send the whole
 buffer. `<leader>aS` and `<leader>aA` force the text inline.
 
 Whole lines of a clean, saved file are sent as a location ("src/foo.ts:10-24")
-that the agent reads itself. Unsaved edits, scratch buffers, help pages,
+that the agent reads itself. The path is relative to the directory the agent
+runs in, and absolute for a file outside it or when that directory is unknown.
+Unsaved edits, scratch buffers, help pages,
 terminal output, and a charwise or blockwise selection that cuts through its
 lines are sent inline, exactly as selected, as a fenced block under their
 origin.
@@ -76,6 +78,7 @@ origin.
 3. SESSIONS                                                  *relay-sessions*
 
 Claude Code in a tmux pane      reached with a bracketed paste, then Enter
+                                (tmux 3.2 or later)
 Claude Code in a |:terminal|      reached with |chansend()|
 Pi, any terminal                reached through the nvim-relay extension's
                                 socket (see docs/protocol.md)
@@ -86,6 +89,9 @@ of this Neovim always matches when its cwd cannot be read (from /proc on
 Linux, with lsof on macOS). One match is used and pinned to the tab; several open a picker;
 none is an error pointing at |:RelayTarget|, naming the reason when tmux is
 installed but could not be read.
+
+A tmux pane left in copy mode (scrolled up) or another tmux mode is taken out
+of it before the paste and before the Enter: a mode would swallow the Enter.
 
 A session that has gone away drops the tab's pin. A Pi session that takes a
 request but does not answer within `timeout_ms` is reported as unconfirmed:
@@ -159,8 +165,13 @@ Run |:checkhealth| relay to see what is reachable.
 7. LUA API                                                        *relay-api*
 
 relay.send({items}, {opts}, {on_done})                          *relay.send()*
-    Send items to the tab's session. {opts}: `delivery` ("draft"|"submit"),
-    `question`, `urgency` ("followUp"|"steer"). {on_done} is called exactly
+    Send items to the tab's session. An item is
+    `{ kind = "ref", path = ..., range = { first = n, last = n } }` or
+    `{ kind = "text", origin = ..., lang = ..., text = ..., range = ... }`,
+    `range` optional. A ref's `path` is absolute, or relative to Neovim's
+    current directory; the message names it for the agent's. {opts}:
+    `delivery` ("draft"|"submit"), `question`, `urgency`
+    ("followUp"|"steer"). {on_done} is called exactly
     once with a result table: `{ ok = true }` or
     `{ ok = false, error = { kind = ... } }`, the kinds being those in
     lua/relay/core/result.lua ("cancelled" when the picker was dismissed).
@@ -170,7 +181,8 @@ relay.flush([{question}], [{on_done}])                          *relay.flush()*
     {on_done} as for |relay.send()|.
 
 relay.basket()                                                *relay.basket()*
-    The current basket: `{ items = { ... } }`.
+    The current basket: `{ items = { ... } }`. A ref's `path` is absolute, and
+    a file's text has `origin = { path = ..., unsaved = ... }`.
 
 relay.status()                                                *relay.status()*
     "relay N" while the basket holds N items, "" otherwise; for a statusline.

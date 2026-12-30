@@ -1,5 +1,7 @@
 -- Payload → the message an agent reads. Agent-neutral: both Claude and Pi read plain text.
 
+local item = require("relay.core.item")
+
 local M = {}
 
 ---A code fence one backtick longer than any backtick run in the text (at least three),
@@ -14,39 +16,31 @@ function M.fence(text)
   return string.rep("`", math.max(3, longest + 1))
 end
 
----@param range relay.Range?
----@return string
-local function lines_suffix(range)
-  if range == nil then
-    return ""
-  elseif range.first == range.last then
-    return ":" .. range.first
-  end
-  return (":%d-%d"):format(range.first, range.last)
-end
-
----@param item relay.Item
----@return string header, string? body
-local function render_item(item)
-  if item.kind == "ref" then
-    return item.path .. lines_suffix(item.range), nil
-  elseif item.kind == "text" then
-    local text = item.text:gsub("\n+$", "")
+---The block under a text item's header; a ref has none, the agent reads the file.
+---@param it relay.Item
+---@return string?
+local function body_of(it)
+  if it.kind == "ref" then
+    return nil
+  elseif it.kind == "text" then
+    local text = it.text:gsub("\n+$", "")
     local fence = M.fence(text)
-    return item.origin .. lines_suffix(item.range), table.concat({ fence .. item.lang, text, fence }, "\n")
+    return table.concat({ fence .. it.lang, text, fence }, "\n")
   end
-  error("unreachable item kind: " .. tostring(item.kind))
+  error("unreachable item kind: " .. tostring(it.kind))
 end
 
 ---@param payload relay.Payload
+---@param cwd string? the agent's directory, which its relative paths start from; nil when
+---unknown, and every file goes by its absolute path
 ---@return string
-function M.render(payload)
+function M.render(payload, cwd)
   local numbered = #payload.items > 1
   local parts = {}
   local prev_text = nil
-  for i, item in ipairs(payload.items) do
-    local header, body = render_item(item)
-    local this_text = item.kind == "text"
+  for i, it in ipairs(payload.items) do
+    local header, body = item.location(it, cwd), body_of(it)
+    local this_text = it.kind == "text"
     if prev_text ~= nil then
       -- Refs stack line by line; a text block needs air around it.
       parts[#parts + 1] = (prev_text or this_text) and "\n\n" or "\n"
@@ -57,8 +51,8 @@ function M.render(payload)
     parts[#parts + 1] = body and (header .. "\n" .. body) or header
     prev_text = this_text
   end
-  local items = table.concat(parts)
-  local message = payload.question and (payload.question .. "\n\n" .. items) or items
+  local list = table.concat(parts)
+  local message = payload.question and (payload.question .. "\n\n" .. list) or list
   -- A draft leaves the cursor on a fresh line for the question.
   return payload.delivery == "draft" and (message .. "\n") or message
 end

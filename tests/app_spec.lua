@@ -11,7 +11,7 @@ local function world(opts)
   opts = opts or {}
   local w = { pin = opts.pin, notes = {}, deliveries = {}, picker = {}, asked = {}, now = 1000, tab = 1, extra_tabs = {}, open = {}, rendered = {}, shown = {}, basket_actions = nil }
   local terminals = vim.tbl_map(function(n)
-    return { bufnr = n, chan = n, cwd = "/p", commands = { "claude" } }
+    return { bufnr = n, chan = n, cwd = opts.agent_cwd or "/p", commands = { "claude" } }
   end, opts.terminals or { 1 })
   w.ports = {
     probe = function()
@@ -104,7 +104,6 @@ end
 
 local function snap(text, over)
   return vim.tbl_extend("force", {
-    cwd = "/p",
     path = "/p/a.lua",
     buftype = "",
     filetype = "lua",
@@ -173,6 +172,16 @@ describe("app.send", function()
     w.app.send({ ref("a.lua") }, { delivery = "draft" })
     eq({}, w.picker)
     eq("term:2", w.deliveries[1].key)
+  end)
+
+  it("names files from the agent's directory, not Neovim's", function()
+    local above = world({ agent_cwd = "/" , pin = "term:1" })
+    above.app.draft(snap())
+    eq("p/a.lua:1-2\n", above.deliveries[1].text)
+    -- another worktree, pinned by hand: a relative path would be that worktree's own file
+    local elsewhere = world({ agent_cwd = "/p-other", pin = "term:1" })
+    elsewhere.app.draft(snap())
+    eq("/p/a.lua:1-2\n", elsewhere.deliveries[1].text)
   end)
 
   it("forgets the pin when its session is gone", function()
@@ -252,7 +261,7 @@ describe("app.flush", function()
     w.app.flush("Q", on_done)
     filled(w, "c.lua")
     w.answer(result.ok(nil))
-    eq({ { kind = "ref", path = "c.lua", range = { first = 1, last = 2 } } }, w.app.basket().items)
+    eq({ { kind = "ref", path = "/p/c.lua", range = { first = 1, last = 2 } } }, w.app.basket().items)
     eq({ { ok = true } }, done)
   end)
 
@@ -310,7 +319,7 @@ describe("app basket edits", function()
     w.app.drop(5)
     eq(1, w.errors(), "out of range is reported")
     w.app.drop(1)
-    eq({ "b.lua" }, vim.tbl_map(function(i)
+    eq({ "/p/b.lua" }, vim.tbl_map(function(i)
       return i.path
     end, w.app.basket().items))
     w.app.clear()

@@ -1,5 +1,7 @@
 -- An Item is one thing sent to an agent: a ref the agent reads itself, or the text inline.
--- `from_snapshot` holds the ref-or-text rule; it is pure over a Snapshot.
+-- `from_snapshot` holds the ref-or-text rule; it is pure over a Snapshot. Files keep their
+-- absolute path: what a file is called depends on who reads it, so `location` names it for a
+-- reader's directory (the agent's in a message, Neovim's in a list).
 
 local result = require("relay.core.result")
 
@@ -7,14 +9,18 @@ local result = require("relay.core.result")
 ---@field first integer 1-based, first <= last
 ---@field last integer
 
+---Where a file's text comes from.
+---@class relay.FileOrigin
+---@field path string absolute
+---@field unsaved boolean the buffer has edits the file lacks
+
 ---@alias relay.Item
----| { kind: "ref", path: string, range: relay.Range? }
----| { kind: "text", origin: string, range: relay.Range?, lang: string, text: string }
+---| { kind: "ref", path: string, range: relay.Range? } path: absolute
+---| { kind: "text", origin: string|relay.FileOrigin, range: relay.Range?, lang: string, text: string }
 
 ---What the shell reads from a buffer. Plain data; no handles.
 ---@class relay.Snapshot
----@field cwd string absolute, no trailing slash
----@field path string? absolute file name of the buffer, nil when unnamed
+---@field path string? absolute file name of the buffer, or the name another plugin gave it; nil when unnamed
 ---@field buftype string '' for a normal file buffer
 ---@field filetype string
 ---@field modified boolean unsaved changes
@@ -40,12 +46,21 @@ function M.range(a, b)
   return { first = a, last = b }
 end
 
----A path as the agent should read it: relative when it is under cwd.
 ---@param path string
----@param cwd string
+---@return boolean
+local function is_absolute(path)
+  return path:sub(1, 1) == "/"
+end
+
+---A path as a reader in `cwd` should see it: relative when it is under cwd, as it is when it is
+---not or when the reader's directory is unknown.
+---@param path string
+---@param cwd string?
 ---@return string
 function M.display_path(path, cwd)
-  if path == cwd then
+  if cwd == nil then
+    return path
+  elseif path == cwd then
     return "."
   end
   local prefix = cwd == "/" and "/" or cwd .. "/"
@@ -55,12 +70,47 @@ function M.display_path(path, cwd)
   return path
 end
 
+---Where an item comes from, for a reader in `cwd`: `src/a.lua:3-9`, `src/a.lua:3`, or a text
+---item's origin with its lines.
+---@param it relay.Item
+---@param cwd string? nil when the reader's directory is unknown
+---@return string
+function M.location(it, cwd)
+  local name
+  if it.kind == "ref" then
+    name = M.display_path(it.path, cwd)
+  elseif type(it.origin) == "string" then
+    name = it.origin
+  else
+    name = M.display_path(it.origin.path, cwd) .. (it.origin.unsaved and " (unsaved)" or "")
+  end
+  local r = it.range
+  if r == nil then
+    return name
+  elseif r.first == r.last then
+    return ("%s:%d"):format(name, r.first)
+  end
+  return ("%s:%d-%d"):format(name, r.first, r.last)
+end
+
+---An item from outside relay, with a relative ref read from `cwd`, the directory its caller
+---named it in.
+---@param it relay.Item
+---@param cwd string
+---@return relay.Item
+function M.anchored(it, cwd)
+  if it.kind ~= "ref" or is_absolute(it.path) then
+    return it
+  end
+  return { kind = "ref", path = vim.fs.normalize(vim.fs.joinpath(cwd, it.path), { expand_env = false }), range = it.range }
+end
+
 local function basename(path)
   return path:match("([^/]+)/*$") or path
 end
 
 ---@param s relay.Snapshot
----@return string
+---@return string|relay.FileOrigin a string for anything but a file
 local function origin_of(s)
   if s.buftype == "help" and s.path then
     return "help:" .. basename(s.path)
@@ -70,9 +120,10 @@ local function origin_of(s)
     return "your earlier answer" -- a follow-up quoting the reply view, sent to the same session
   elseif s.path == nil or s.path == "" then
     return "[No Name]"
+  elseif not is_absolute(s.path) then -- another plugin's buffer, by the name it chose
+    return s.modified and (s.path .. " (unsaved)") or s.path
   end
-  local shown = M.display_path(s.path, s.cwd)
-  return s.modified and (shown .. " (unsaved)") or shown
+  return { path = s.path, unsaved = s.modified }
 end
 
 ---A ref says only `path:first-last`, so it is honest only for whole saved lines.
@@ -86,7 +137,7 @@ end
 ---@return relay.Result Item
 function M.from_snapshot(s)
   if is_referable(s) then
-    return result.ok({ kind = "ref", path = M.display_path(s.path, s.cwd), range = s.range })
+    return result.ok({ kind = "ref", path = s.path, range = s.range })
   end
   if not s.text:find("%S") then
     return result.err({ kind = "empty_selection" })
