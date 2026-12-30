@@ -31,7 +31,19 @@ end
 local function shows(buf, text)
   return await(function()
     return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n"):find(text, 1, true)
-  end, 3000, "the reply in the view")
+  end, 3000, ("%q in the buffer"):format(text))
+end
+
+---A terminal in the current window running a program that stays, and that program's name. The name is
+---read once the program has written: `cat` can be a wrapper (NixOS) that first runs as something else.
+---@return integer chan, string name
+local function open_terminal()
+  local file = vim.fn.tempname()
+  vim.fn.writefile({ "running" }, file)
+  local cmd = { "cat", file, "-" }
+  local chan = vim.fn.has("nvim-0.11") == 1 and vim.fn.jobstart(cmd, { term = true }) or vim.fn.termopen(cmd)
+  shows(vim.api.nvim_get_current_buf(), "running")
+  return chan, vim.api.nvim_get_proc(vim.fn.jobpid(chan)).name
 end
 
 describe("relay.send", function()
@@ -48,8 +60,7 @@ describe("relay.send", function()
     local ok, e = pcall(function()
       vim.cmd("tabnew")
       vim.cmd.cd(dir .. "/repo")
-      local chan = vim.fn.has("nvim-0.11") == 1 and vim.fn.jobstart({ "cat" }, { term = true }) or vim.fn.termopen({ "cat" })
-      local name = vim.api.nvim_get_proc(vim.fn.jobpid(chan)).name -- not always "cat": NixOS wraps it
+      local chan, name = open_terminal()
       relay.setup(vim.tbl_extend("force", CONFIG, { claude_commands = { name }, replies = { enabled = false } }))
       vim.t.relay_target = "term:" .. vim.api.nvim_get_current_buf()
       vim.cmd.cd(dir .. "/repo/web")
@@ -76,8 +87,7 @@ describe("relay.set_source", function()
     local seen = {}
     local ok, e = pcall(function()
       vim.cmd("tabnew")
-      local chan = vim.fn.has("nvim-0.11") == 1 and vim.fn.jobstart({ "cat" }, { term = true }) or vim.fn.termopen({ "cat" })
-      local name = vim.api.nvim_get_proc(vim.fn.jobpid(chan)).name
+      local chan, name = open_terminal()
       local term = vim.api.nvim_get_current_buf()
       vim.cmd("new")
       local buf = vim.api.nvim_get_current_buf()
