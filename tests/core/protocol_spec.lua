@@ -3,8 +3,7 @@ local protocol = require("relay.core.protocol")
 
 local p = payload.new({ { kind = "ref", path = "a.ts" } }, { delivery = "submit", urgency = "steer" }).value
 
--- The wire contract shared with the Pi extension (a byte-identical copy lives in
--- ~/.dotfiles/pi/extensions/nvim-relay/fixtures/), checked from this side.
+-- The wire contract shared with the Pi extension (tests/agent/protocol.test.ts checks it from the other side).
 local wire = fixture("protocol-v1.json")
 
 describe("protocol.request", function()

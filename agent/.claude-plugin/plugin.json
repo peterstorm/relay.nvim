@@ -1,0 +1,8 @@
+{
+  "name": "nvim-relay",
+  "description": "Shows Claude Code's answers in Neovim, next to the code you asked about. Needs relay.nvim in Neovim, and bun or node 22.18+.",
+  "author": { "name": "Peter Storm" },
+  "homepage": "https://github.com/peterstorm/relay.nvim",
+  "repository": "https://github.com/peterstorm/relay.nvim",
+  "license": "MIT"
+}

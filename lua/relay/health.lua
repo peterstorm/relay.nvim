@@ -2,7 +2,8 @@
 
 local M = {}
 
----Whether Claude Code's settings run the reply hook on Stop (docs/replies.md).
+---Whether Claude Code's user settings run the reply hook (docs/replies.md): through relay's plugin, or
+---as a Stop hook of their own.
 ---@return boolean? nil when the settings cannot be read
 function M.claude_hook_installed()
   local path = vim.fs.joinpath(vim.env.CLAUDE_CONFIG_DIR or vim.fs.joinpath(vim.uv.os_homedir(), ".claude"), "settings.json")
@@ -12,6 +13,11 @@ function M.claude_hook_installed()
   -- Settings are a JSON object; anything else (a list, a scalar) is not settings we can read.
   if not ok or type(settings) ~= "table" or (vim.islist(settings) and next(settings) ~= nil) then
     return nil
+  end
+  for id, enabled in pairs(type(settings.enabledPlugins) == "table" and settings.enabledPlugins or {}) do
+    if enabled == true and tostring(id):find("^nvim%-relay@") then
+      return true
+    end
   end
   for _, group in ipairs(type(settings.hooks) == "table" and settings.hooks.Stop or {}) do
     for _, hook in ipairs(type(group) == "table" and group.hooks or {}) do
@@ -58,9 +64,9 @@ local function replies(health)
   end
   local hook = M.claude_hook_installed()
   if hook then
-    health.ok("Claude Code runs the reply hook on Stop")
+    health.ok("Claude Code runs the reply hook")
   elseif hook == false then
-    health.info("Claude Code has no nvim-relay-reply Stop hook: replies come from Pi only (see docs/replies.md)")
+    health.info("Claude Code's answers do not reach Neovim: install its nvim-relay plugin (:help relay-agents)")
   else
     health.info("no readable Claude Code settings.json: cannot tell whether Claude replies are wired")
   end
@@ -94,7 +100,7 @@ function M.check()
   if vim.uv.fs_stat(dir) then
     health.ok(("Pi registry %s (%d registration file(s))"):format(dir, #regs))
   else
-    health.info(("Pi registry %s does not exist yet; it appears when a Pi session with the nvim-relay extension starts"):format(dir))
+    health.info(("Pi registry %s does not exist yet; it appears when a Pi session with relay's extension starts (:help relay-agents)"):format(dir))
   end
 
   local backend, chosen = require("relay").picker_backend()

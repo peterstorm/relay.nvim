@@ -1,0 +1,11 @@
+{
+  "description": "Hands each finished turn's answer to relay.nvim: UserPromptSubmit keeps the question, Stop publishes the answer.",
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/nvim-relay-reply.sh\"", "timeout": 5 }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/nvim-relay-reply.sh\"", "timeout": 5 }] }
+    ]
+  }
+}

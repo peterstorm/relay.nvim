@@ -6,6 +6,21 @@ on:
   pull_request:
 
 jobs:
+  agent:
+    name: agent's side
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.18.0 # the oldest Node the Claude hook promises to run on
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun run typecheck
+      - run: bun run test
+
   test:
     name: ${{ matrix.os }} · nvim ${{ matrix.nvim }}
     runs-on: ${{ matrix.os }}
@@ -24,6 +39,9 @@ jobs:
         with:
           neovim: true
           version: ${{ matrix.nvim }}
+      - uses: oven-sh/setup-bun@v2 # the Lua side drives the real agent's side
+        with:
+          bun-version: 1.4.5
       - name: tmux (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y tmux
@@ -36,6 +54,6 @@ jobs:
           clone nvim-lua/plenary.nvim 74b06c6c75e4eeb3108ec01852001636d85a932b
           clone nvim-telescope/telescope.nvim ${{ matrix.telescope }}
       - name: suite
-        run: RELAY_REQUIRE_TELESCOPE=1 nvim -l tests/run.lua
+        run: RELAY_REQUIRE_TELESCOPE=1 RELAY_REQUIRE_BUN=1 nvim -l tests/run.lua
       - name: suite, other property inputs
-        run: RELAY_REQUIRE_TELESCOPE=1 RELAY_SEED=${{ github.run_id }} nvim -l tests/run.lua
+        run: RELAY_REQUIRE_TELESCOPE=1 RELAY_REQUIRE_BUN=1 RELAY_SEED=${{ github.run_id }} nvim -l tests/run.lua
