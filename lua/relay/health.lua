@@ -77,12 +77,13 @@ function M.check()
   end
 
   local probe = require("relay.shell.probe")
-  local tmux = probe.tmux_panes({ "tmux" })
+  local command = require("relay").config().tmux
+  local tmux = probe.tmux_panes(command)
   if tmux.kind == "panes" then
     health.ok("tmux answers: Claude sessions in tmux panes are reachable")
   elseif tmux.kind == "failed" then
     health.error("tmux is installed but could not list panes: " .. tmux.reason)
-  elseif vim.fn.executable("tmux") == 1 then
+  elseif vim.fn.executable(command[1]) == 1 then
     health.info("tmux found, no tmux server running right now")
   else
     health.warn("tmux not found: only Pi sessions and Claude in a Neovim :terminal are reachable")

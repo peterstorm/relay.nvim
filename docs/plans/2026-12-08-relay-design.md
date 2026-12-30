@@ -41,6 +41,7 @@ with no editor state.
 lua/relay/
 ├── core/                 pure
 │   ├── result.lua        ok / err
+│   ├── config.lua        setup()'s options → Config, and a line for each it cannot use
 │   ├── item.lua          Snapshot → Result<Item>   (the ref-or-text rule); an item's name for a reader's directory
 │   ├── payload.lua       items + options → Result<Payload>  (non-empty)
 │   ├── render.lua        Payload + the agent's directory → message string

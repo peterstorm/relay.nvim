@@ -112,6 +112,9 @@ tmux pane; Pi needs the extension below.
 }
 ```
 
+An option relay does not know, or a value it cannot use, is named in one warning, and its default
+is used.
+
 For Pi, the extension lives in the dotfiles at `pi/extensions/nvim-relay`. Pi loads it on its
 own, because `~/.pi/agent/extensions` is a symlink to `~/.dotfiles/pi/extensions`; on another
 setup, copy or link that directory into `~/.pi/agent/extensions`. A running Pi needs `/reload`
@@ -169,3 +172,7 @@ send, sends nothing and says so. Setting the name again replaces the source, `ni
   also drives the real Pi extension: its socket server, and its reply writer into this
   plugin's reply reader (needs `bun`). Both sides check themselves against the same
   fixtures, `tests/fixtures/protocol-v1.json` and `tests/fixtures/replies-v1.json`.
+
+## Licence
+
+[MIT](LICENSE)

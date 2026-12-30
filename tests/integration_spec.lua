@@ -76,6 +76,22 @@ describe("relay.send", function()
   end)
 end)
 
+describe("relay.setup", function()
+  it("says which options it cannot use, once, and works with their defaults", function()
+    local notify, said = vim.notify, {}
+    vim.notify = function(msg, level)
+      said[#said + 1] = { msg, level }
+    end
+    local ok, e = pcall(relay.setup, { keymaps = false, timeout = 5, ui = { picker = "fzf" }, replies = { enabled = false } })
+    vim.notify = notify
+    assert(ok, e)
+    eq({ { 'relay: setup: there is no option timeout; ui.picker is one of "auto", "telescope", "native" (the default is used)', vim.log.levels.WARN } }, said)
+    eq({ false, "auto" }, { relay.config().keymaps, relay.config().ui.picker })
+    relay.config().keymaps = true
+    eq(false, relay.config().keymaps, "a copy")
+  end)
+end)
+
 describe("relay.set_source", function()
   it("speaks for its plugin's buffer through every key and command, across a second setup", function()
     local terminal = require("relay.shell.nvim_term")
