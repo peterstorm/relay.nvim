@@ -1,21 +1,18 @@
--- Conformance: this adapter against the real Pi extension server, not a fake of it.
--- Opt in with RELAY_PI_EXTENSION=<dir holding the extension's server.ts> and bun on PATH:
---   RELAY_PI_EXTENSION=~/.dotfiles/pi/extensions/nvim-relay nvim -l tests/run.lua
-local dir = vim.env.RELAY_PI_EXTENSION
-if not dir or dir == "" then
-  io.stdout:write("skip pi conformance: set RELAY_PI_EXTENSION to run it\n")
+-- Conformance: this adapter against the real Pi extension server (agent/src/server.ts), not a fake
+-- of it. Skipped without bun, unless RELAY_REQUIRE_BUN=1.
+if vim.fn.executable("bun") ~= 1 then
+  assert(vim.env.RELAY_REQUIRE_BUN ~= "1", "bun is not on PATH")
+  io.stdout:write("skip pi conformance: it needs bun\n")
   return
 end
-assert(vim.fn.executable("bun") == 1, "pi conformance needs bun")
-dir = vim.fn.fnamemodify(vim.fn.expand(dir), ":p"):gsub("/$", "")
-assert(vim.uv.fs_stat(dir .. "/server.ts"), "no server.ts in " .. dir)
+local dir = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h:h") .. "/agent"
 
 local pi_socket = require("relay.shell.pi_socket")
 local protocol = require("relay.core.protocol")
 
 local script = vim.fn.tempname() .. ".ts"
 vim.fn.writefile({
-  ('import { startRelayServer } from "%s/server.ts";'):format(dir),
+  ('import { startRelayServer } from "%s/src/server.ts";'):format(dir),
   "await startRelayServer(process.argv[2], (request) =>",
   '  request.text.startsWith("refuse")',
   '    ? { ok: false, error: { kind: "delivery-failed", message: "refused by the test port" } }',

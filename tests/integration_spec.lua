@@ -276,6 +276,12 @@ describe(":checkhealth relay", function()
       eq(true, installed(stop_hooks({ type = "command", command = "bun ~/.claude/hooks/nvim-relay-reply.ts" })))
     end)
 
+    it("finds relay's plugin, from any marketplace, when it is on", function()
+      eq(true, installed(vim.json.encode({ enabledPlugins = { ["other@x"] = true, ["nvim-relay@relay-nvim"] = true } })))
+      eq(false, installed(vim.json.encode({ enabledPlugins = { ["nvim-relay@relay-nvim"] = false, ["my-nvim-relay@x"] = true } })))
+      eq(false, installed(vim.json.encode({ enabledPlugins = { "nvim-relay@relay-nvim" } })), "a list is not how plugins are turned on")
+    end)
+
     it("says no when Stop runs other hooks, or none", function()
       eq(false, installed(stop_hooks({ type = "command", command = "notify-send done" })))
       eq(false, installed(vim.json.encode({ hooks = { UserPromptSubmit = { { hooks = { { command = "nvim-relay-reply" } } } } } })))

@@ -16,7 +16,7 @@ terminal; Neovim only delivers.
 | Reference or text | **Auto.** Whole lines of a clean, saved, on-disk file are sent as a location (`src/foo.ts:10-24`); anything else (unsaved edits, scratch, `:help`, terminal, a charwise or blockwise selection cutting through its lines) is sent as a fenced block under an origin header. A bang (`!`) or the capital key forces text. |
 | Busy agent | Pi queues as `followUp`; `steer` only on explicit request (`:RelaySteer`). Claude queues on its own. |
 | Claude transport | tmux paste (bracketed, verified target) now; a Neovim `:terminal` running Claude is reached with `chansend`. The Claude IDE WebSocket protocol is a later phase, for diffs in Neovim. |
-| Pi transport | A Pi extension (`~/.dotfiles/pi/extensions/nvim-relay`) serving a per-process Unix socket. Pi is reachable from any terminal, not only tmux. |
+| Pi transport | A Pi extension (`agent/`) serving a per-process Unix socket. Pi is reachable from any terminal, not only tmux. |
 | Several matching sessions | Pinned per tab page; a picker on the first send when more than one matches; `:RelayTarget` re-picks from every live session. |
 | Packaging | Standalone plugin. A plugin with buffers of its own (lookout.nvim's reviews) sets a *source* for them; relay knows nothing about reviews. |
 

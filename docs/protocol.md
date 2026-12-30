@@ -1,7 +1,7 @@
 # relay ⇄ Pi socket protocol, v1
 
 The contract between relay.nvim (`lua/relay/core/protocol.lua`, `lua/relay/shell/pi_socket.lua`)
-and the Pi extension (`~/.dotfiles/pi/extensions/nvim-relay/protocol.ts`, `server.ts`). Change
+and the Pi extension (`agent/src/protocol.ts`, `server.ts`). Change
 both sides together and bump `v` for any incompatible change.
 
 ## Discovery

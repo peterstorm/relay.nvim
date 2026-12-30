@@ -44,7 +44,7 @@ its lines, which a line range could not express (sent exactly as selected).
 |---|---|---|
 | Claude Code | tmux: bracketed `paste-buffer`, then `Enter` to submit | Claude running in any pane of your tmux server |
 | Claude Code | `chansend` into a Neovim `:terminal` | Claude running in one of this Neovim's terminals |
-| Pi | Unix socket served by the `nvim-relay` Pi extension | the extension loaded; any terminal |
+| Pi | Unix socket served by relay's Pi extension | [the extension](#the-agents-side) loaded; any terminal |
 
 A session matches when its cwd is Neovim's cwd or an ancestor of it. `$HOME` and `/` never
 count as ancestors (they would match everything), only as Neovim's own cwd. Claude in one of
@@ -72,9 +72,8 @@ between answers. With `replies.auto_open = false` you get a notification instead
 for a tab in the background opens its float when you enter that tab.
 
 Answers arrive as files: each agent writes one per finished turn into the private registry
-directory, and Neovim watches it ([`docs/replies.md`](docs/replies.md)). Pi's `nvim-relay`
-extension writes them. Claude Code needs a `Stop` and a `UserPromptSubmit` hook running
-`~/.dotfiles/claude/global/hooks/nvim-relay-reply.ts` (the dotfiles wire both). Nothing is
+directory, and Neovim watches it ([`docs/replies.md`](docs/replies.md)). relay's Pi extension and
+its Claude Code plugin write them; see [The agent's side](#the-agents-side). Nothing is
 written unless a Neovim is listening; each session keeps its newest 20, and Neovim deletes
 answers older than `replies.keep_days` when it starts.
 
@@ -91,7 +90,7 @@ loads it itself.
 ## Setup
 
 Requires Neovim 0.10 or later, on Linux or macOS. tmux (3.2 or later) is needed only to reach Claude in a
-tmux pane; Pi needs the extension below.
+tmux pane.
 
 ```lua
 -- lazy.nvim
@@ -115,10 +114,23 @@ tmux pane; Pi needs the extension below.
 An option relay does not know, or a value it cannot use, is named in one warning, and its default
 is used.
 
-For Pi, the extension lives in the dotfiles at `pi/extensions/nvim-relay`. Pi loads it on its
-own, because `~/.pi/agent/extensions` is a symlink to `~/.dotfiles/pi/extensions`; on another
-setup, copy or link that directory into `~/.pi/agent/extensions`. A running Pi needs `/reload`
-to pick it up. `:checkhealth relay` reports what is reachable.
+`:checkhealth relay` reports what is reachable.
+
+### The agent's side
+
+Sending to Claude Code needs nothing more. The rest needs relay's half in the agent, which this
+repository holds in [`agent/`](agent):
+
+| For | Install |
+|---|---|
+| Claude Code's answers in Neovim | in Claude Code: `/plugin install nvim-relay --marketplace peterstorm/relay.nvim` |
+| sending to Pi, and Pi's answers | `pi install git:github.com/peterstorm/relay.nvim` |
+
+On a Claude Code older than 2.1.275, run `claude plugin marketplace add peterstorm/relay.nvim`, then
+`claude plugin install nvim-relay@relay-nvim`. Its hook runs on [Bun](https://bun.sh), or on Node
+22.18 or later, whichever is on `PATH`; without either, Claude Code shows an error that says so and
+goes on. It starts nothing outside tmux and Neovim terminals. A session that is already running
+picks the plugin up when you restart it; Pi also with `/reload`.
 
 Statusline: `require("relay").status()` returns `"relay 3"` while the basket holds three items.
 
@@ -160,7 +172,10 @@ send, sends nothing and says so. Setting the name again replaces the source, `ni
 - `lua/relay/core/` is pure (items, payloads, rendering, basket, discovery, protocol).
   `lua/relay/app.lua` orchestrates through ports; `lua/relay/shell/` is the I/O behind them,
   and `lua/relay/init.lua` wires the real ports to commands and keymaps.
-- `nvim -l tests/run.lua [filter]` runs everything, with no dependencies: unit tests, seeded
+- `agent/` is the agent's side, in TypeScript: `protocol.ts` and `replies.ts` are pure, `server.ts` and
+  `reply-store.ts` do the I/O, `pi.ts` and `claude.ts` are the two entries. `bun install`, then
+  `bun run typecheck` and `bun run test`.
+- `nvim -l tests/run.lua [filter]` runs the Lua side, with no dependencies: unit tests, seeded
   property checks, the orchestrator against fake ports, and integration tests against a
   private tmux server, a real `:terminal`, a real Unix socket and a real reply directory.
   `[filter]` matches test names. Set `RELAY_SEED` to vary the property inputs. The runner
@@ -168,10 +183,10 @@ send, sends nothing and says so. Setting the name again replaces the source, `ni
   `$RELAY_TEST_RTP`) holds telescope.nvim and plenary.nvim, and skip otherwise. CI
   (`.github/workflows/test.yml`) installs pinned copies and runs everything on Linux with
   Neovim 0.10, stable and nightly, and on macOS with stable.
-- `RELAY_PI_EXTENSION=~/.dotfiles/pi/extensions/nvim-relay nvim -l tests/run.lua real`
-  also drives the real Pi extension: its socket server, and its reply writer into this
-  plugin's reply reader (needs `bun`). Both sides check themselves against the same
-  fixtures, `tests/fixtures/protocol-v1.json` and `tests/fixtures/replies-v1.json`.
+- With `bun` on `PATH` it also drives the agent's side for real: Pi's socket server, and Pi's and
+  Claude Code's reply writers into this plugin's reply reader (`RELAY_REQUIRE_BUN=1` makes a missing
+  `bun` an error). Both sides check themselves against the same fixtures,
+  `tests/fixtures/protocol-v1.json` and `tests/fixtures/replies-v1.json`.
 
 ## Licence
 

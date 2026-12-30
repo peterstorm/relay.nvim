@@ -115,13 +115,29 @@ In the view:
   ]] [[   next / previous answer
 
 Agents write one file per finished turn into the registry directory, and
-Neovim watches it (docs/replies.md). Pi's nvim-relay extension writes them;
-Claude Code needs the nvim-relay-reply hook on Stop and UserPromptSubmit.
-Nothing is written unless a Neovim is listening. |:checkhealth| relay shows the
+Neovim watches it (docs/replies.md). relay's Pi extension and its Claude Code
+plugin write them: |relay-agents|. Nothing is written unless a Neovim is listening. |:checkhealth| relay shows the
 listener and the directory watcher (with why it stopped, if it did; replies
 then arrive when Neovim regains focus), skipped files with the reason for
 each, Claude replies from this Neovim's terminals that no tab is pinned to,
 and whether the Claude hook is installed.
+
+                                                               *relay-agents*
+Sending to Claude Code needs nothing more. The rest needs relay's half in the
+agent:
+
+  Claude Code's answers in Neovim, in Claude Code (2.1.275 or later): >
+    /plugin install nvim-relay --marketplace peterstorm/relay.nvim
+<
+  or, from a shell, with any version: >
+    claude plugin marketplace add peterstorm/relay.nvim
+    claude plugin install nvim-relay@relay-nvim
+<
+  Sending to Pi, and Pi's answers: >
+    pi install git:github.com/peterstorm/relay.nvim
+<
+Claude Code's half runs on Bun, or on Node 22.18 or later, whichever is on
+$PATH. Restart a running session to pick it up; Pi also does with `/reload`.
 
 ==============================================================================
 5. PICKERS                                                    *relay-pickers*

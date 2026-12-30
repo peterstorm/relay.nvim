@@ -1,0 +1,12 @@
+{
+  "name": "relay-nvim",
+  "description": "Claude Code's half of relay.nvim",
+  "owner": { "name": "Peter Storm" },
+  "plugins": [
+    {
+      "name": "nvim-relay",
+      "source": "./agent",
+      "description": "Shows Claude Code's answers in Neovim, next to the code you asked about."
+    }
+  ]
+}

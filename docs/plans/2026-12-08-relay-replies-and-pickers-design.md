@@ -199,6 +199,7 @@ Where the build departs from the plan above, and why:
 | `belongs` matches Pi by `session == "pi-"..pid` | by `socket` | The tab's pin is `pi:<socket>`; matching what the pin holds needs no pid lookup. |
 | Claude `pid`, walked up from the hook | `pids`, the hook's whole ancestry | Whichever process the terminal job is (a shell, or Claude itself), one of the ancestors is in its tree. |
 | Hook at `claude/hooks/` | `claude/global/hooks/` | The dotfiles keep what applies to every project under `claude/global/`. |
+| Both writers in the dotfiles | `agent/` in this repository since 2026-12-30, a Pi package and a Claude Code plugin | Kept in the dotfiles, only their owner could have answers in Neovim, or send to Pi at all. Both sides now change in one commit and share one copy of the fixtures. |
 | History lists replies whose cwd matches | every reply heard this session, newest first | A reply's session is already the useful filter, and the list is short. |
 | `<CR>` in the history opens the reply in the tab's view | opens it on its own in a split | The tab's view follows its pinned session; an older reply from another session does not belong in it. |
 | View keys `gf`/`gF` | Neovim's own `gf`/`gF` | They work on `path:line` in any buffer. |
