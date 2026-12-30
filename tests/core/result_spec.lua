@@ -7,6 +7,8 @@ local EVERY = {
   { kind = "empty_selection" },
   { kind = "empty_basket" },
   { kind = "nothing_to_send" },
+  { kind = "bad_item", message = "note is one line of text" },
+  { kind = "source_failed", source = "reviews", message = "the diff could not be read" },
   { kind = "out_of_range", index = 4, size = 2 },
   { kind = "target_gone", label = "claude · 0:1.0" },
   { kind = "transport_failed", message = "boom" },

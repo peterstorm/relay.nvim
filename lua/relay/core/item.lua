@@ -14,12 +14,15 @@ local result = require("relay.core.result")
 ---@field path string absolute
 ---@field unsaved boolean the buffer has edits the file lacks
 
+---`note` is one line about the item, sent under its location: what a plugin knows about the
+---lines that neither the file nor the text says.
 ---@alias relay.Item
----| { kind: "ref", path: string, range: relay.Range? } path: absolute
----| { kind: "text", origin: string|relay.FileOrigin, range: relay.Range?, lang: string, text: string }
+---| { kind: "ref", path: string, range: relay.Range?, note: string? } path: absolute
+---| { kind: "text", origin: string|relay.FileOrigin, range: relay.Range?, lang: string, text: string, note: string? }
 
----What the shell reads from a buffer. Plain data; no handles.
+---What the shell reads from a buffer. Plain data.
 ---@class relay.Snapshot
+---@field buf integer the buffer read, for a source (relay.set_source) to recognise
 ---@field path string? absolute file name of the buffer, or the name another plugin gave it; nil when unnamed
 ---@field buftype string '' for a normal file buffer
 ---@field filetype string
@@ -93,16 +96,73 @@ function M.location(it, cwd)
   return ("%s:%d-%d"):format(name, r.first, r.last)
 end
 
----An item from outside relay, with a relative ref read from `cwd`, the directory its caller
----named it in.
----@param it relay.Item
+---@param path string
 ---@param cwd string
----@return relay.Item
-function M.anchored(it, cwd)
-  if it.kind ~= "ref" or is_absolute(it.path) then
-    return it
+---@return string
+local function anchored(path, cwd)
+  return is_absolute(path) and path or vim.fs.normalize(vim.fs.joinpath(cwd, path), { expand_env = false })
+end
+
+---@param v any
+---@return boolean
+local function is_line_of_text(v)
+  return type(v) == "string" and v:find("%S") ~= nil and not v:find("[\r\n]")
+end
+
+---@param raw any
+---@param cwd string
+---@return relay.Item? item
+---@return string? why what is wrong with `raw`
+local function parsed(raw, cwd)
+  if type(raw) ~= "table" then
+    return nil, "an item is a table"
   end
-  return { kind = "ref", path = vim.fs.normalize(vim.fs.joinpath(cwd, it.path), { expand_env = false }), range = it.range }
+  local range, note = raw.range, raw.note
+  if range ~= nil then
+    local ok, ordered = pcall(function()
+      return M.range(range.first, range.last)
+    end)
+    if not ok then
+      return nil, "range is { first = line, last = line }"
+    end
+    range = ordered
+  end
+  if note ~= nil and not is_line_of_text(note) then
+    return nil, "note is one line of text"
+  end
+  if raw.kind == "ref" then
+    if not is_line_of_text(raw.path) then
+      return nil, "a ref's path is a file name"
+    end
+    return { kind = "ref", path = anchored(raw.path, cwd), range = range, note = note }
+  elseif raw.kind ~= "text" then
+    return nil, 'kind is "ref" or "text"'
+  end
+  local origin = raw.origin
+  if type(origin) == "table" and is_line_of_text(origin.path) then
+    origin = { path = anchored(origin.path, cwd), unsaved = origin.unsaved == true }
+  elseif not is_line_of_text(origin) then
+    return nil, "a text's origin is one line of text, or { path = ..., unsaved = ... }"
+  end
+  if type(raw.lang) ~= "string" or raw.lang:find("%s") then
+    return nil, 'a text\'s lang is a filetype, or ""'
+  elseif type(raw.text) ~= "string" or not raw.text:find("%S") then
+    return nil, "a text's text is not blank"
+  end
+  return { kind = "text", origin = origin, range = range, lang = raw.lang, text = raw.text, note = note }
+end
+
+---An item from outside relay. A relative path is read from `cwd`, the directory its caller
+---named it in.
+---@param raw any
+---@param cwd string
+---@return relay.Result Item
+function M.parse(raw, cwd)
+  local it, why = parsed(raw, cwd)
+  if it then
+    return result.ok(it)
+  end
+  return result.err({ kind = "bad_item", message = why })
 end
 
 local function basename(path)

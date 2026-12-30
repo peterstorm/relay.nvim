@@ -16,16 +16,18 @@ function M.fence(text)
   return string.rep("`", math.max(3, longest + 1))
 end
 
----The block under a text item's header; a ref has none, the agent reads the file.
+---What goes under an item's location: its note, and a text's block (the agent reads a ref's
+---file itself).
 ---@param it relay.Item
----@return string?
+---@return string? nil when the location says it all
 local function body_of(it)
   if it.kind == "ref" then
-    return nil
+    return it.note
   elseif it.kind == "text" then
     local text = it.text:gsub("\n+$", "")
     local fence = M.fence(text)
-    return table.concat({ fence .. it.lang, text, fence }, "\n")
+    local block = table.concat({ fence .. it.lang, text, fence }, "\n")
+    return it.note and (it.note .. "\n" .. block) or block
   end
   error("unreachable item kind: " .. tostring(it.kind))
 end
@@ -37,19 +39,19 @@ end
 function M.render(payload, cwd)
   local numbered = #payload.items > 1
   local parts = {}
-  local prev_text = nil
+  local prev_block = nil
   for i, it in ipairs(payload.items) do
     local header, body = item.location(it, cwd), body_of(it)
-    local this_text = it.kind == "text"
-    if prev_text ~= nil then
-      -- Refs stack line by line; a text block needs air around it.
-      parts[#parts + 1] = (prev_text or this_text) and "\n\n" or "\n"
+    local this_block = body ~= nil
+    if prev_block ~= nil then
+      -- Bare locations stack line by line; an item with more under it needs air around it.
+      parts[#parts + 1] = (prev_block or this_block) and "\n\n" or "\n"
     end
     if numbered then
       header = ("%d. %s"):format(i, header)
     end
     parts[#parts + 1] = body and (header .. "\n" .. body) or header
-    prev_text = this_text
+    prev_block = this_block
   end
   local list = table.concat(parts)
   local message = payload.question and (payload.question .. "\n\n" .. list) or list

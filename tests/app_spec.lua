@@ -17,6 +17,7 @@ local function world(opts)
     probe = function()
       return { cwd = "/p", home = "/h", tmux = { kind = opts.tmux_failed and "failed" or "absent", reason = opts.tmux_failed }, registrations = {}, terminals = terminals, claude_commands = { "claude" } }
     end,
+    source = opts.source or function() end,
     adapters = {
       ["nvim-term"] = {
         deliver = function(target, p, text, _, cb)
@@ -126,6 +127,51 @@ end
 local GONE = result.err({ kind = "target_gone", label = "claude" })
 local FAILED = result.err({ kind = "transport_failed", message = "boom" })
 local UNCONFIRMED = result.err({ kind = "unconfirmed", label = "pi", timeout_ms = 10 })
+
+describe("a buffer another plugin speaks for", function()
+  local sourced = { kind = "text", origin = "#7:a.lua:1-2", lang = "diff", text = "+x", note = "PR #7" }
+
+  it("sends, asks about and collects the plugin's item, not relay's own", function()
+    local w = world({
+      source = function()
+        return result.ok(sourced)
+      end,
+      answer = { kind = "question", text = "Why?" },
+    })
+    w.app.draft(snap())
+    w.app.ask(snap())
+    w.app.add(snap())
+    eq({ sourced }, w.deliveries[1].payload.items)
+    eq({ sourced }, w.deliveries[2].payload.items)
+    eq("Why?", w.deliveries[2].payload.question)
+    eq({ sourced }, w.app.basket().items)
+  end)
+
+  it("sends nothing, says why and asks no question when the plugin cannot answer", function()
+    local w = world({
+      source = function()
+        return result.err({ kind = "source_failed", source = "reviews", message = "no diff" })
+      end,
+    })
+    w.app.draft(snap())
+    w.app.ask(snap())
+    w.app.add(snap())
+    eq({ 0, 0, 0, 3 }, { #w.deliveries, #w.asked, #w.app.basket().items, w.errors() })
+    eq("relay: nothing sent, reviews: no diff", w.notes[1].msg)
+  end)
+
+  it("is asked with the selection, and a buffer it does not know goes as relay's own item", function()
+    local seen
+    local w = world({
+      source = function(s)
+        seen = s
+      end,
+    })
+    w.app.draft(snap("x", { buf = 7 }))
+    eq(7, seen.buf)
+    eq("ref", w.deliveries[1].payload.items[1].kind)
+  end)
+end)
 
 describe("app.send", function()
   it("delivers to the single match, pins it, and tells the caller once", function()

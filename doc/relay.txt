@@ -168,13 +168,33 @@ relay.send({items}, {opts}, {on_done})                          *relay.send()*
     Send items to the tab's session. An item is
     `{ kind = "ref", path = ..., range = { first = n, last = n } }` or
     `{ kind = "text", origin = ..., lang = ..., text = ..., range = ... }`,
-    `range` optional. A ref's `path` is absolute, or relative to Neovim's
+    `range` optional. Either may have a `note`: one line sent under the item's
+    location. A ref's `path` is absolute, or relative to Neovim's
     current directory; the message names it for the agent's. {opts}:
     `delivery` ("draft"|"submit"), `question`, `urgency`
     ("followUp"|"steer"). {on_done} is called exactly
     once with a result table: `{ ok = true }` or
     `{ ok = false, error = { kind = ... } }`, the kinds being those in
-    lua/relay/core/result.lua ("cancelled" when the picker was dismissed).
+    lua/relay/core/result.lua ("cancelled" when the picker was dismissed,
+    "bad_item" when an item is not one of the two above).
+
+relay.set_source({name}, {source})                         *relay.set_source()*
+    Say what your plugin's buffers send. relay calls {source} on every send
+    and basket add from a buffer, by key, command or Lua, with a table:
+      `buf`         the buffer
+      `range`       `{ first = n, last = n }`, or nil for the whole buffer
+      `text`        the selected text, exact
+      `partial`     boolean: the selection cuts through its lines
+      `force_text`  boolean: a capital key or `!` asked for the text inline
+    and `path`, `buftype`, `filetype`, `modified` and `on_disk`. {source}
+    returns, at once, one of:
+      an item       as in |relay.send()|, sent in place of relay's own
+      nil, reason   its buffer, but nothing can be sent; relay says why
+      nil           not its buffer: relay goes on as usual
+    An error in {source}, or an item relay cannot send, sends nothing and says
+    so. Sources are asked in the order they were first set, until one answers.
+    Setting {name} again replaces its source, nil removes it, and setup()
+    leaves it alone.
 
 relay.flush([{question}], [{on_done}])                          *relay.flush()*
     Send the basket as one message; sent items leave it only on success.

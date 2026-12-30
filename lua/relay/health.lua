@@ -104,6 +104,11 @@ function M.check()
     health.ok(('pickers: vim.ui.select%s (install telescope.nvim, or set ui.picker = "telescope", for previews)'):format(when))
   end
 
+  local names = require("relay.shell.sources").names()
+  if #names > 0 then
+    health.info("plugins that say what their own buffers send: " .. table.concat(names, ", "))
+  end
+
   replies(health)
 end
 

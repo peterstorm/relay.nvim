@@ -124,12 +124,30 @@ Statusline: `require("relay").status()` returns `"relay 3"` while the basket hol
 ```lua
 local relay = require("relay")
 relay.send(items, { delivery = "submit", question = "Review these" }, function(result) end)
--- items are relay.Item: { kind = "ref", path, range? } | { kind = "text", origin, lang, text, range? }
+-- items are relay.Item: { kind = "ref", path, range?, note? } | { kind = "text", origin, lang, text, range?, note? }
+-- note is one line sent under the item's location: what you know about the lines and the file does not say
 -- a ref's path is absolute, or relative to Neovim's directory; the message names it for the agent's
 -- build them from a buffer with require("relay.shell.snapshot") + require("relay.core.item").from_snapshot
 -- the callback runs exactly once: { ok = true }, or { ok = false, error = { kind = ... } } with the
 -- kinds in lua/relay/core/result.lua (cancelled when the person dismissed the target picker)
 ```
+
+A plugin whose buffers mean more than their text, such as a review of a commit that is not checked
+out, sets a **source**. relay asks it on every send and basket add from any buffer, by key, command
+or Lua, and sends what it answers in place of its own item:
+
+```lua
+relay.set_source("my-review", function(snap) -- relay.Snapshot: buf, range (nil: the whole buffer), text, …
+  local file = my_file(snap.buf)
+  if not file then return nil end                           -- not my buffer: relay goes on as usual
+  if not file.diff then return nil, "the diff is not loaded" end -- mine, but nothing to send: relay says why
+  return { kind = "text", origin = file.name, lang = "diff", text = file.diff, range = snap.range, note = "PR #7" }
+end)
+```
+
+The source answers at once, since the key was just pressed. An error in it, or an item relay cannot
+send, sends nothing and says so. Setting the name again replaces the source, `nil` removes it, and
+`setup()` leaves it alone. `:checkhealth relay` lists the plugins that set one.
 
 ## Design and tests
 
