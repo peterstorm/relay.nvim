@@ -4,6 +4,7 @@
 
 local present = require("relay.core.present")
 local reply = require("relay.core.reply")
+local snapshot = require("relay.shell.snapshot")
 
 local M = {}
 
@@ -213,7 +214,7 @@ function M.new(config, clock)
     if #b.items == 0 then
       return vim.notify("relay: the basket is empty", vim.log.levels.INFO)
     end
-    local indices = {}
+    local indices, cwd = {}, snapshot.cwd()
     for i = 1, #b.items do
       indices[i] = i
     end
@@ -221,7 +222,7 @@ function M.new(config, clock)
       title = "relay basket · ⏎ open · C-d drop · C-x clear · C-s send",
       results = indices,
       entry = function(i)
-        local line = present.basket_line(i, b.items[i], home)
+        local line = present.basket_line(i, b.items[i], cwd, home)
         return { display = line, ordinal = line }
       end,
       preview_title = "item",

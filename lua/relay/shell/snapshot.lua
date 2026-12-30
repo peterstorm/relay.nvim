@@ -11,6 +11,12 @@ function M.real(path)
   return vim.uv.fs_realpath(path) or vim.fs.normalize(path)
 end
 
+---Neovim's current directory, as tmux and Pi would report it.
+---@return string
+function M.cwd()
+  return M.real(vim.fn.getcwd())
+end
+
 ---@param buf integer
 ---@param force_text boolean
 ---@return relay.Snapshot
@@ -20,7 +26,6 @@ local function base(buf, force_text)
   local stat = (name ~= "" and buftype == "") and vim.uv.fs_stat(name) or nil
   local on_disk = stat ~= nil and stat.type == "file"
   return {
-    cwd = M.real(vim.fn.getcwd()),
     path = name ~= "" and (on_disk and M.real(name) or name) or nil,
     buftype = buftype,
     filetype = vim.bo[buf].filetype,

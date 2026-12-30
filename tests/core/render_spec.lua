@@ -40,6 +40,12 @@ describe("render", function()
     eq("src/foo.ts:10-24", render_items({ ref("src/foo.ts", 10, 24) }))
   end)
 
+  it("names every file for the agent's directory", function()
+    local p = payload.new({ ref("/r/web/a.ts", 1, 3), ref("/s/b.ts"), text({ path = "/r/web/c.ts", unsaved = true }, "x", "", 1, 2) }, { delivery = "submit" }).value
+    eq("1. web/a.ts:1-3\n2. /s/b.ts\n\n3. web/c.ts (unsaved):1-2\n```\nx\n```", render.render(p, "/r"))
+    eq("1. /r/web/a.ts:1-3\n2. /s/b.ts\n\n3. /r/web/c.ts (unsaved):1-2\n```\nx\n```", render.render(p, nil))
+  end)
+
   it("renders a single line as one number", function()
     eq("src/foo.ts:7", render_items({ ref("src/foo.ts", 7) }))
   end)

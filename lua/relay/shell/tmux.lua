@@ -1,5 +1,7 @@
 -- Delivers to Claude in a tmux pane: verify the pane still runs Claude, paste the message as
--- one bracketed paste, and press Enter separately when submitting.
+-- one bracketed paste, and press Enter separately when submitting. A pane left in a tmux mode
+-- (scrolled up in copy mode) is taken out of it first: a mode swallows the Enter, and hides that
+-- Claude asked for bracketed pastes, so each line would submit on its own.
 
 local id = require("relay.shell.id")
 local result = require("relay.core.result")
@@ -29,6 +31,17 @@ local function run(tmux, args, stdin, cb)
   end
 end
 
+---Act on a pane with any tmux mode left first, in one tmux call so no key comes between.
+---`copy-mode -q` leaves every mode (tmux 3.2), and does nothing on a pane in none.
+---@param tmux string[]
+---@param pane string
+---@param args string[] the tmux command, naming the pane itself
+---@param cb fun(done: vim.SystemCompleted)
+local function run_on_pane(tmux, pane, args, cb)
+  local chained = vim.list_extend({ "copy-mode", "-q", "-t", pane, ";" }, args)
+  run(tmux, chained, nil, cb)
+end
+
 local function failed(step, done)
   local why = vim.trim(done.stderr or "")
   return result.err({ kind = "transport_failed", message = ("tmux %s: %s"):format(step, why ~= "" and why or ("exit " .. done.code)) })
@@ -56,7 +69,7 @@ function M.deliver(target, p, text, config, cb)
         return cb(failed("load-buffer", loaded))
       end
       -- -p: bracketed paste, so newlines in the message do not submit it. -d: delete after.
-      run(config.tmux, { "paste-buffer", "-p", "-d", "-b", buffer, "-t", target.pane }, nil, function(pasted)
+      run_on_pane(config.tmux, target.pane, { "paste-buffer", "-p", "-d", "-b", buffer, "-t", target.pane }, function(pasted)
         if pasted.code ~= 0 then
           return cb(failed("paste-buffer", pasted))
         end
@@ -65,7 +78,7 @@ function M.deliver(target, p, text, config, cb)
         end
         -- The TUI takes the paste in as one event; Enter must arrive after it, not inside it.
         vim.defer_fn(function()
-          run(config.tmux, { "send-keys", "-t", target.pane, "Enter" }, nil, function(entered)
+          run_on_pane(config.tmux, target.pane, { "send-keys", "-t", target.pane, "Enter" }, function(entered)
             cb(entered.code == 0 and result.ok(nil) or failed("send-keys", entered))
           end)
         end, config.submit_delay_ms)

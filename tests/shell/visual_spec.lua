@@ -59,8 +59,9 @@ describe("snapshot.visual (real Visual mode)", function()
   end)
 
   it("sends part of a line of a clean saved file as text, not a line ref", function()
-    local dir = snapshot.real(vim.fn.tempname())
+    local dir = vim.fn.tempname()
     vim.fn.mkdir(dir, "p")
+    dir = snapshot.real(dir) -- once it exists: macOS's temporary directory is a symlink
     vim.fn.writefile(LINES, dir .. "/v.lua")
     vim.cmd.cd(dir)
     vim.cmd.edit(dir .. "/v.lua")
@@ -68,6 +69,6 @@ describe("snapshot.visual (real Visual mode)", function()
     vim.api.nvim_feedkeys(vim.keycode("gg0wve<F9>"), "x", false)
     local it_ = item.from_snapshot(captured).value
     vim.cmd("bwipeout!")
-    eq({ kind = "text", origin = "v.lua", range = { first = 1, last = 1 }, lang = "lua", text = "beta" }, it_)
+    eq({ kind = "text", origin = { path = dir .. "/v.lua", unsaved = false }, range = { first = 1, last = 1 }, lang = "lua", text = "beta" }, it_)
   end)
 end)

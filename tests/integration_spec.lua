@@ -34,6 +34,37 @@ local function shows(buf, text)
   end, 3000, "the reply in the view")
 end
 
+describe("relay.send", function()
+  it("reads a caller's relative ref from Neovim's directory and names it for the agent's", function()
+    local dir = assert(vim.uv.fs_realpath(vim.fn.tempname():match("^(.*)/")))
+    vim.fn.mkdir(dir .. "/repo/web", "p")
+    local back = vim.fn.getcwd()
+    local terminal = require("relay.shell.nvim_term")
+    local deliver, sent = terminal.deliver, nil
+    terminal.deliver = function(_, _, text, _, cb)
+      sent = text
+      cb({ ok = true })
+    end
+    local ok, e = pcall(function()
+      vim.cmd("tabnew")
+      vim.cmd.cd(dir .. "/repo")
+      local chan = vim.fn.has("nvim-0.11") == 1 and vim.fn.jobstart({ "cat" }, { term = true }) or vim.fn.termopen({ "cat" })
+      local name = vim.api.nvim_get_proc(vim.fn.jobpid(chan)).name -- not always "cat": NixOS wraps it
+      relay.setup(vim.tbl_extend("force", CONFIG, { claude_commands = { name }, replies = { enabled = false } }))
+      vim.t.relay_target = "term:" .. vim.api.nvim_get_current_buf()
+      vim.cmd.cd(dir .. "/repo/web")
+      relay.send({ { kind = "ref", path = "src/a.ts" } }, { delivery = "submit" })
+      eq("web/src/a.ts", sent)
+      vim.fn.jobstop(chan)
+      vim.cmd("tabclose!")
+    end)
+    terminal.deliver = deliver
+    vim.cmd.cd(back)
+    relay.setup(vim.tbl_extend("force", CONFIG, { replies = { enabled = false } }))
+    assert(ok, e)
+  end)
+end)
+
 describe("relay replies end to end", function()
   it("shows a reply file in the open view of the tab pinned to its session", function()
     in_registry(function(root)

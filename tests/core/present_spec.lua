@@ -5,15 +5,17 @@ local clock = function(at)
 end
 
 describe("present.basket_line", function()
-  it("shows a reference by path and range, under ~", function()
-    eq("[2] ~/p/a.lua:3-9", present.basket_line(2, { kind = "ref", path = "/h/p/a.lua", range = { first = 3, last = 9 } }, "/h"))
-    eq("[1] /x/a.lua:4", present.basket_line(1, { kind = "ref", path = "/x/a.lua", range = { first = 4, last = 4 } }, "/h"))
-    eq("[1] /x/a.lua", present.basket_line(1, { kind = "ref", path = "/x/a.lua" }, "/h"))
+  it("shows a reference by path and range, under Neovim's directory or ~", function()
+    eq("[1] a.lua:4", present.basket_line(1, { kind = "ref", path = "/w/a.lua", range = { first = 4, last = 4 } }, "/w", "/h"))
+    eq("[2] ~/p/a.lua:3-9", present.basket_line(2, { kind = "ref", path = "/h/p/a.lua", range = { first = 3, last = 9 } }, "/w", "/h"))
+    eq("[1] /x/a.lua:4", present.basket_line(1, { kind = "ref", path = "/x/a.lua", range = { first = 4, last = 4 } }, "/w", "/h"))
+    eq("[1] /x/a.lua", present.basket_line(1, { kind = "ref", path = "/x/a.lua" }, "/w", "/h"))
   end)
 
   it("shows text by origin, language and first line", function()
-    eq("[3] scratch:1-2 · lua · local x = 1", present.basket_line(3, { kind = "text", origin = "scratch", lang = "lua", text = "\nlocal x = 1\nmore", range = { first = 1, last = 2 } }))
-    eq("[1] term · text · hi", present.basket_line(1, { kind = "text", origin = "term", lang = "", text = "hi" }))
+    eq("[3] scratch:1-2 · lua · local x = 1", present.basket_line(3, { kind = "text", origin = "scratch", lang = "lua", text = "\nlocal x = 1\nmore", range = { first = 1, last = 2 } }, "/w"))
+    eq("[1] term · text · hi", present.basket_line(1, { kind = "text", origin = "term", lang = "", text = "hi" }, "/w"))
+    eq("[1] a.lua (unsaved) · lua · hi", present.basket_line(1, { kind = "text", origin = { path = "/w/a.lua", unsaved = true }, lang = "lua", text = "hi" }, "/w"))
   end)
 end)
 
@@ -62,7 +64,7 @@ describe("present labels (property)", function()
   local function any_item(rand)
     if rand() < 0.5 then
       local first = rand(200)
-      return { kind = "ref", path = pick(rand, { "/h/p/a.lua", "/x/y.ts", "rel.md" }), range = rand() < 0.8 and { first = first, last = first + rand(30) - 1 } or nil }
+      return { kind = "ref", path = pick(rand, { "/h/p/a.lua", "/x/y.ts", "/w/rel.md" }), range = rand() < 0.8 and { first = first, last = first + rand(30) - 1 } or nil }
     end
     return { kind = "text", origin = pick(rand, { "scratch", "terminal", "[No Name]", "your earlier answer" }), lang = pick(rand, { "", "lua", "markdown" }), text = pick(rand, texts) }
   end
@@ -71,7 +73,7 @@ describe("present labels (property)", function()
     property(300, function(rand)
       return { i = rand(99), item = any_item(rand) }
     end, function(c)
-      local line = present.basket_line(c.i, c.item, "/h")
+      local line = present.basket_line(c.i, c.item, "/w", "/h")
       truthy(vim.startswith(line, ("[%d] "):format(c.i)), line)
       truthy(#line > #("[%d] "):format(c.i), line)
       eq(nil, line:find("\n", 1, true))

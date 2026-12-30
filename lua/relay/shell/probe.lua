@@ -162,7 +162,7 @@ end
 ---@return relay.Probe
 function M.take(config)
   return {
-    cwd = snapshot.real(vim.fn.getcwd()),
+    cwd = snapshot.cwd(),
     home = snapshot.real(vim.env.HOME or "/"),
     own_pane = vim.env.TMUX_PANE,
     tmux = M.tmux_panes(config.tmux),

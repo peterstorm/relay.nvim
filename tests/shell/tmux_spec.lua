@@ -26,10 +26,13 @@ local function tmux(args)
   return vim.system(vim.list_extend(vim.list_extend({}, TMUX), args), { text = true }):wait()
 end
 
----Start a pane running `cat > out` and return its pane id and output path.
-local function cat_pane()
+---Start a pane running `cat > out` and return its pane id and output path. With `brackets`
+---the pane asks for bracketed pastes first, as Claude does.
+---@param brackets boolean?
+local function cat_pane(brackets)
   local out = vim.fn.tempname()
-  local done = tmux({ "new-session", "-d", "-P", "-F", "#{pane_id}", "-x", "120", "-y", "30", "exec cat > " .. out })
+  local ask = brackets and "printf '\\033[?2004h'; " or ""
+  local done = tmux({ "new-session", "-d", "-P", "-F", "#{pane_id}", "-x", "120", "-y", "30", ask .. "exec cat > " .. out })
   assert(done.code == 0, done.stderr)
   local pane = vim.trim(done.stdout)
   await(function()
@@ -85,6 +88,43 @@ describe("tmux adapter (private server)", function()
     eq({ ok = true }, deliver(pane, "ask this", "submit"))
     eq("ask this\n", read_eventually(out, "ask this\n"))
   end)
+
+  -- The person scrolled up to read (copy mode), or left another tmux mode on the pane: keys go
+  -- to the mode, and its screen has no bracketed paste.
+  for _, mode in ipairs({ "copy-mode", "clock-mode" }) do
+    describe("into a pane in " .. mode, function()
+      local function pane_in_mode()
+        local pane, out = cat_pane(true)
+        eq(0, tmux({ mode, "-t", pane }).code)
+        eq("1", vim.trim(tmux({ "display-message", "-p", "-t", pane, "#{pane_in_mode}" }).stdout))
+        return pane, out
+      end
+
+      it("submits a message of several lines as one paste", function()
+        local pane, out = pane_in_mode()
+        eq({ ok = true }, deliver(pane, "one\ntwo", "submit"))
+        eq("\27[200~one\ntwo\27[201~\n", read_eventually(out, "\27[200~one\ntwo\27[201~\n"))
+      end)
+
+      it("submits when the mode starts between the paste and its Enter", function()
+        local pane, out = cat_pane(true)
+        local wait = start(pane, "ask", "submit", { submit_delay_ms = 400 })
+        await(function()
+          return tmux({ "capture-pane", "-p", "-t", pane }).stdout:find("ask", 1, true)
+        end, 2000, "the paste")
+        eq(0, tmux({ mode, "-t", pane }).code)
+        eq({ ok = true }, wait())
+        eq("\27[200~ask\27[201~\n", read_eventually(out, "\27[200~ask\27[201~\n"))
+      end)
+
+      it("shows a draft", function()
+        local pane, out = pane_in_mode()
+        eq({ ok = true }, deliver(pane, "one\ntwo", "draft"))
+        eq("\27[200~one\n", read_eventually(out, "\27[200~one\n"))
+        eq("0", vim.trim(tmux({ "display-message", "-p", "-t", pane, "#{pane_in_mode}" }).stdout))
+      end)
+    end)
+  end
 
   it("keeps overlapping deliveries apart", function()
     local pane, out = cat_pane()

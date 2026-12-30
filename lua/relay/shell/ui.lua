@@ -3,6 +3,7 @@
 -- relay.shell.pickers_telescope is the richer twin, with previews.
 
 local present = require("relay.core.present")
+local snapshot = require("relay.shell.snapshot")
 
 local M = {}
 
@@ -45,9 +46,9 @@ end
 ---The basket as a quickfix list: refs jump to their lines, text items show their origin.
 ---@param basket relay.Basket
 function M.show_basket(basket)
-  local entries = {}
+  local entries, cwd = {}, snapshot.cwd()
   for i, it in ipairs(basket.items) do
-    local line = present.basket_line(i, it, vim.env.HOME)
+    local line = present.basket_line(i, it, cwd, vim.env.HOME)
     if it.kind == "ref" then
       entries[#entries + 1] = {
         filename = it.path,

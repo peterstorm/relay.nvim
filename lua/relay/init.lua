@@ -3,6 +3,7 @@
 -- (probe, adapters, UI, the tab's pin) wired into the orchestrator in relay.app.
 
 local App = require("relay.app")
+local item = require("relay.core.item")
 local snapshot = require("relay.shell.snapshot")
 
 local M = {}
@@ -163,11 +164,19 @@ local source
 
 ---Send items to the tab's target. The public entry point other plugins build on:
 ---`on_done` is called exactly once, with ok or the error (cancelled when the picker was dismissed).
+---A relative ref is read from Neovim's current directory; the message names it for the agent's.
 ---@param items relay.Item[]
 ---@param opts relay.PayloadOptions
 ---@param on_done fun(r: relay.Result)?
 function M.send(items, opts, on_done)
-  app.send(items, opts, on_done)
+  local cwd = snapshot.cwd()
+  app.send(
+    vim.tbl_map(function(it)
+      return item.anchored(it, cwd)
+    end, items),
+    opts,
+    on_done
+  )
 end
 
 ---Mode 1: fill the agent's input; you finish the question there.

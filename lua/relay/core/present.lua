@@ -1,6 +1,7 @@
 -- What pickers show: one-line labels for basket items and replies, a target's preview, and
 -- the tail of a session's screen. Pure, and shared by the Telescope and native pickers.
 
+local item = require("relay.core.item")
 local reply = require("relay.core.reply")
 
 local M = {}
@@ -15,31 +16,19 @@ local function tilde(path, home)
   return path
 end
 
----Where an item comes from: `a.lua:3-9`, `a.lua:3`, or a text item's origin.
----@param it relay.Item
----@return string
-local function where(it)
-  local base = it.kind == "ref" and it.path or it.origin
-  local r = it.range
-  if r == nil then
-    return base
-  elseif r.first == r.last then
-    return ("%s:%d"):format(base, r.first)
-  end
-  return ("%s:%d-%d"):format(base, r.first, r.last)
-end
-
 ---One basket line: `[2] src/a.lua:3-9` for a reference, `[3] scratch · lua · first line` for text.
 ---@param index integer
 ---@param it relay.Item
+---@param cwd string Neovim's
 ---@param home string?
 ---@return string
-function M.basket_line(index, it, home)
+function M.basket_line(index, it, cwd, home)
+  local where = tilde(item.location(it, cwd), home)
   if it.kind == "ref" then
-    return ("[%d] %s"):format(index, tilde(where(it), home))
+    return ("[%d] %s"):format(index, where)
   end
   local first = vim.trim(it.text):match("^[^\n]*")
-  return ("[%d] %s · %s · %s"):format(index, tilde(where(it), home), it.lang ~= "" and it.lang or "text", first)
+  return ("[%d] %s · %s · %s"):format(index, where, it.lang ~= "" and it.lang or "text", first)
 end
 
 ---One reply line for a list: time, agent, where, and what was asked.

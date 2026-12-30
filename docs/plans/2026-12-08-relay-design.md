@@ -39,16 +39,16 @@ with no editor state.
 lua/relay/
 ├── core/                 pure
 │   ├── result.lua        ok / err
-│   ├── item.lua          Snapshot → Result<Item>   (the ref-or-text rule)
+│   ├── item.lua          Snapshot → Result<Item>   (the ref-or-text rule); an item's name for a reader's directory
 │   ├── payload.lua       items + options → Result<Payload>  (non-empty)
-│   ├── render.lua        Payload → message string
+│   ├── render.lua        Payload + the agent's directory → message string
 │   ├── basket.lua        immutable basket operations (idempotent add)
 │   ├── discover.lua      Probe → Ranking {matching, others}; resolve(pinned, ranking) → Resolution
 │   └── protocol.lua      Pi wire format: build a request (size-checked), parse a response
 ├── shell/                I/O
 │   ├── snapshot.lua      buffer + selection → Snapshot
 │   ├── probe.lua         tmux list-panes, registry files, terminal buffers → Probe
-│   ├── tmux.lua          adapter: verify pane, load-buffer, paste-buffer -p, Enter
+│   ├── tmux.lua          adapter: verify pane, load-buffer, leave any tmux mode, paste-buffer -p, Enter
 │   ├── nvim_term.lua     adapter: bracketed paste via chansend
 │   ├── pi_socket.lua     adapter: one NDJSON request per connection
 │   ├── id.lua            ids unique to this Neovim (request ids, paste buffers)
@@ -66,8 +66,9 @@ an adapter and its entry.
 
 ```
 selection ─snapshot→ Snapshot ─item.from_snapshot→ Item ─┬─ basket.add (basket mode)
-                                                          └─ payload.new → Payload ─render→ text
+                                                          └─ payload.new → Payload
 probe → discover.rank → discover.resolve(pin) ─→ use | pick (ui) | none (error)
+Payload + target.cwd ─render→ text
 payload + text + target → adapters[transport].deliver → Result → notify and the caller;
 sent items leave the basket only on ok
 ```
@@ -86,6 +87,11 @@ local x = 1
 ````
 
 Refs stack line by line; a text block gets a blank line on either side.
+
+Items hold absolute paths; the message names a file relative to the target's cwd, and by its
+absolute path outside it or when the cwd is unknown. A target may sit in an ancestor of Neovim's
+cwd, or, pinned by hand, in another worktree, where a path relative to Neovim would name another
+file.
 
 One item is not numbered. A text item's fence grows past the longest backtick run in its
 content, so content containing fences cannot break out. A draft ends in a newline so you type
@@ -138,6 +144,10 @@ Every adapter calls back with a `Result`, exactly once. Errors are a closed set 
   `transport_failed` and keeps the pin.
 - The tmux adapter re-reads the pane's command before pasting and refuses rather than pasting
   into whatever replaced Claude.
+- A pane in a tmux mode (copy mode, once you scroll up) hands keys to the mode, so Enter would be
+  lost, and shows tmux the mode's screen, which never asked for bracketed pastes, so every line
+  would submit on its own. The adapter leaves the mode in the same tmux call as the paste, and
+  again as the Enter.
 - `unconfirmed` is a Pi request that was written but never answered: it may have been
   delivered, so relay says so instead of calling it a failure, and a flush keeps its items.
 

@@ -2,7 +2,6 @@ local item = require("relay.core.item")
 
 local function snap(over)
   local s = vim.tbl_extend("force", {
-    cwd = "/home/u/proj",
     path = "/home/u/proj/src/foo.ts",
     buftype = "",
     filetype = "typescript",
@@ -50,21 +49,79 @@ describe("item.display_path", function()
   it("works when cwd is root", function()
     eq("etc/hosts", item.display_path("/etc/hosts", "/"))
   end)
+  it("stays absolute when the reader's directory is unknown", function()
+    eq("/etc/hosts", item.display_path("/etc/hosts", nil))
+  end)
+end)
+
+describe("item.location", function()
+  local ref = { kind = "ref", path = "/r/web/src/a.ts", range = { first = 3, last = 5 } }
+
+  it("names a file for the directory of whoever reads it", function()
+    eq("src/a.ts:3-5", item.location(ref, "/r/web"))
+    eq("web/src/a.ts:3-5", item.location(ref, "/r"))
+    eq("/r/web/src/a.ts:3-5", item.location(ref, "/r-other-worktree"))
+    eq("/r/web/src/a.ts:3-5", item.location(ref, nil))
+  end)
+
+  it("names a file's text the same way, saying when it is unsaved", function()
+    local it_ = { kind = "text", origin = { path = "/r/web/a.ts", unsaved = true }, range = { first = 2, last = 2 }, lang = "", text = "x" }
+    eq("web/a.ts (unsaved):2", item.location(it_, "/r"))
+    it_.origin.unsaved = false
+    eq("/r/web/a.ts:2", item.location(it_, "/s"))
+  end)
+
+  it("leaves an origin that is no file alone", function()
+    eq("terminal", item.location({ kind = "text", origin = "terminal", lang = "", text = "x" }, "/r"))
+  end)
+
+  it("always leads back to the file it names (property)", function()
+    local function dir(rand, depth)
+      local parts = {}
+      for i = 1, depth do
+        parts[i] = ({ "a", "ab", "b", "a.b", "a-b" })[rand(5)]
+      end
+      return "/" .. table.concat(parts, "/")
+    end
+    property(500, function(rand)
+      local cwd = dir(rand, rand(0, 3))
+      local below = rand(2) == 1
+      return { cwd = cwd, path = (below and cwd ~= "/" and cwd or "") .. dir(rand, rand(1, 3)) }
+    end, function(c)
+      local named = item.location({ kind = "ref", path = c.path }, c.cwd)
+      local opened = named == "." and c.cwd or named:sub(1, 1) == "/" and named or (c.cwd == "/" and "" or c.cwd) .. "/" .. named
+      eq(c.path, opened)
+      eq({ kind = "ref", path = c.path }, item.anchored({ kind = "ref", path = named }, c.cwd))
+    end)
+  end)
+end)
+
+describe("item.anchored", function()
+  it("reads a relative ref from the directory given, keeping its lines", function()
+    eq({ kind = "ref", path = "/r/src/a.ts", range = { first = 1, last = 2 } }, item.anchored({ kind = "ref", path = "src/a.ts", range = { first = 1, last = 2 } }, "/r"))
+    eq("/r/b.ts", item.anchored({ kind = "ref", path = "../b.ts" }, "/r/web").path)
+  end)
+
+  it("keeps an absolute ref and any text as they are", function()
+    local abs, text = { kind = "ref", path = "/x/a.ts" }, { kind = "text", origin = "src/a.ts", lang = "", text = "x" }
+    eq(abs, item.anchored(abs, "/r"))
+    eq(text, item.anchored(text, "/r"))
+  end)
 end)
 
 describe("item.from_snapshot", function()
   it("sends a clean saved file as a ref", function()
-    eq({ ok = true, value = { kind = "ref", path = "src/foo.ts", range = { first = 10, last = 24 } } }, item.from_snapshot(snap()))
+    eq({ ok = true, value = { kind = "ref", path = "/home/u/proj/src/foo.ts", range = { first = 10, last = 24 } } }, item.from_snapshot(snap()))
   end)
 
   it("sends a whole clean file as a ref without range", function()
-    eq({ kind = "ref", path = "src/foo.ts" }, item.from_snapshot(snap({ range = vim.NIL })).value)
+    eq({ kind = "ref", path = "/home/u/proj/src/foo.ts" }, item.from_snapshot(snap({ range = vim.NIL })).value)
   end)
 
   it("sends unsaved edits as text, marked unsaved", function()
     local r = item.from_snapshot(snap({ modified = true }))
     eq("text", r.value.kind)
-    eq("src/foo.ts (unsaved)", r.value.origin)
+    eq({ path = "/home/u/proj/src/foo.ts", unsaved = true }, r.value.origin)
     eq("const x = 1", r.value.text)
     eq("typescript", r.value.lang)
   end)
@@ -72,7 +129,7 @@ describe("item.from_snapshot", function()
   it("forces text on request", function()
     local r = item.from_snapshot(snap({ force_text = true }))
     eq("text", r.value.kind)
-    eq("src/foo.ts", r.value.origin)
+    eq({ path = "/home/u/proj/src/foo.ts", unsaved = false }, r.value.origin)
   end)
 
   it("sends a file that is not on disk as text", function()
@@ -81,6 +138,13 @@ describe("item.from_snapshot", function()
 
   it("labels an unnamed buffer", function()
     eq("[No Name]", item.from_snapshot(snap({ path = vim.NIL })).value.origin)
+  end)
+
+  it("labels another plugin's buffer by the name it chose", function()
+    local over = { buftype = "nofile", path = "fugitive:///r/.git//abc/a.ts", on_disk = false }
+    eq("fugitive:///r/.git//abc/a.ts", item.from_snapshot(snap(over)).value.origin)
+    over.modified = true
+    eq("fugitive:///r/.git//abc/a.ts (unsaved)", item.from_snapshot(snap(over)).value.origin)
   end)
 
   it("labels a help page", function()
@@ -102,7 +166,7 @@ describe("item.from_snapshot", function()
 
   it("sends a selection that cuts through lines as text, even from a clean file", function()
     local r = item.from_snapshot(snap({ partial = true, text = "x = 1" }))
-    eq({ kind = "text", origin = "src/foo.ts", range = { first = 10, last = 24 }, lang = "typescript", text = "x = 1" }, r.value)
+    eq({ kind = "text", origin = { path = "/home/u/proj/src/foo.ts", unsaved = false }, range = { first = 10, last = 24 }, lang = "typescript", text = "x = 1" }, r.value)
   end)
 
   it("still refs an empty clean file (the agent reads it)", function()
