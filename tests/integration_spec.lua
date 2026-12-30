@@ -65,6 +65,89 @@ describe("relay.send", function()
   end)
 end)
 
+describe("relay.set_source", function()
+  it("speaks for its plugin's buffer through every key and command, across a second setup", function()
+    local terminal = require("relay.shell.nvim_term")
+    local deliver, sent = terminal.deliver, {}
+    terminal.deliver = function(_, p, text, _, cb)
+      sent[#sent + 1] = { text = text, delivery = p.delivery }
+      cb({ ok = true })
+    end
+    local seen = {}
+    local ok, e = pcall(function()
+      vim.cmd("tabnew")
+      local chan = vim.fn.has("nvim-0.11") == 1 and vim.fn.jobstart({ "cat" }, { term = true }) or vim.fn.termopen({ "cat" })
+      local name = vim.api.nvim_get_proc(vim.fn.jobpid(chan)).name
+      local term = vim.api.nvim_get_current_buf()
+      vim.cmd("new")
+      local buf = vim.api.nvim_get_current_buf()
+      vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "one", "two", "three" })
+      relay.set_source("reviews", function(s)
+        if s.buf ~= buf then
+          return nil
+        end
+        seen[#seen + 1] = s.range or "all"
+        return { kind = "text", origin = "#7:a.lua", lang = "", text = s.text, note = "PR #7" }
+      end)
+      local config = { keymaps = true, prefix = ",z", claude_commands = { name }, ui = { picker = "native" }, replies = { enabled = false } }
+      relay.setup(config)
+      relay.setup(config)
+      vim.t.relay_target = "term:" .. term
+      vim.cmd("2,3RelaySend")
+      vim.cmd("2RelayAsk Why?")
+      vim.api.nvim_feedkeys(",zs", "mx", false)
+      vim.api.nvim_feedkeys("ggVj,zs", "mx", false)
+      vim.cmd("1RelayAdd")
+      vim.api.nvim_feedkeys("ggVj,zb", "mx", false)
+      relay.flush("Both?")
+      local function block(text)
+        return "#7:a.lua\nPR #7\n```\n" .. text .. "\n```"
+      end
+      eq({
+        { delivery = "draft", text = block("two\nthree") .. "\n" },
+        { delivery = "submit", text = "Why?\n\n" .. block("two") },
+        { delivery = "draft", text = block("one\ntwo\nthree") .. "\n" },
+        { delivery = "draft", text = block("one\ntwo") .. "\n" },
+        { delivery = "submit", text = "Both?\n\n1. " .. block("one") .. "\n\n2. " .. block("one\ntwo") },
+      }, sent)
+      eq({ { first = 2, last = 3 }, { first = 2, last = 2 }, "all", { first = 1, last = 2 }, { first = 1, last = 1 }, { first = 1, last = 2 } }, seen)
+
+      relay.set_source("reviews", nil)
+      vim.cmd("1RelaySend")
+      truthy(sent[6].text:find("^%[No Name%]:1\n"), "without its source the buffer is relay's again")
+      vim.fn.jobstop(chan)
+      vim.cmd("tabclose!")
+    end)
+    relay.set_source("reviews", nil)
+    terminal.deliver = deliver
+    for _, mode in ipairs({ "n", "x" }) do
+      for _, m in ipairs(vim.api.nvim_get_keymap(mode)) do
+        if m.lhs:sub(1, 2) == ",z" then
+          vim.keymap.del(mode, m.lhs)
+        end
+      end
+    end
+    relay.setup(vim.tbl_extend("force", CONFIG, { replies = { enabled = false } }))
+    assert(ok, e)
+  end)
+end)
+
+describe("relay.send with something that is no item", function()
+  it("sends nothing and tells the caller once", function()
+    local notify, said, done = vim.notify, {}, {}
+    vim.notify = function(msg)
+      said[#said + 1] = msg
+    end
+    local ok, e = pcall(relay.send, { { kind = "ref", path = "/a" }, { kind = "ref" } }, { delivery = "draft" }, function(r)
+      done[#done + 1] = r.error.kind
+    end)
+    vim.notify = notify
+    assert(ok, e)
+    eq({ "bad_item" }, done)
+    eq({ "relay: not an item relay can send: a ref's path is a file name" }, said)
+  end)
+end)
+
 describe("relay replies end to end", function()
   it("shows a reply file in the open view of the tab pinned to its session", function()
     in_registry(function(root)

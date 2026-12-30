@@ -6,6 +6,8 @@
 ---| { kind: "empty_selection" }
 ---| { kind: "empty_basket" }
 ---| { kind: "nothing_to_send" } a send with no items, from any caller
+---| { kind: "bad_item", message: string } another plugin's item is not a relay.Item
+---| { kind: "source_failed", source: string, message: string } a plugin's source has nothing to send for its buffer
 ---| { kind: "out_of_range", index: integer, size: integer }
 ---| { kind: "target_gone", label: string }
 ---| { kind: "transport_failed", message: string } the message did not arrive
@@ -40,6 +42,10 @@ function M.describe(e)
     return "the basket is empty"
   elseif k == "nothing_to_send" then
     return "nothing to send"
+  elseif k == "bad_item" then
+    return "not an item relay can send: " .. e.message
+  elseif k == "source_failed" then
+    return ("nothing sent, %s: %s"):format(e.source, e.message)
   elseif k == "out_of_range" then
     return ("no basket item %d (the basket holds %d)"):format(e.index, e.size)
   elseif k == "target_gone" then

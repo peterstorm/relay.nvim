@@ -36,6 +36,7 @@ describe("snapshot (real buffers)", function()
     vim.cmd.enew()
     vim.api.nvim_buf_set_lines(0, 0, -1, false, { "a", "b" })
     eq("[No Name]", item.from_snapshot(snapshot.whole(0, false)).value.origin)
+    eq(vim.api.nvim_get_current_buf(), snapshot.whole(0, false).buf, "a source is told which buffer, never 0")
     vim.cmd("bwipeout!")
   end)
 

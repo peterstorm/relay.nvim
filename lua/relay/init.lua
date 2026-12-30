@@ -4,7 +4,9 @@
 
 local App = require("relay.app")
 local item = require("relay.core.item")
+local result = require("relay.core.result")
 local snapshot = require("relay.shell.snapshot")
+local sources = require("relay.shell.sources")
 
 local M = {}
 
@@ -117,6 +119,7 @@ local function real_ports(config)
     probe = function(config)
       return require("relay.shell.probe").take(config)
     end,
+    source = sources.item_of,
     adapters = {
       ["tmux"] = require("relay.shell.tmux"),
       ["nvim-term"] = require("relay.shell.nvim_term"),
@@ -169,14 +172,26 @@ local source
 ---@param opts relay.PayloadOptions
 ---@param on_done fun(r: relay.Result)?
 function M.send(items, opts, on_done)
-  local cwd = snapshot.cwd()
-  app.send(
-    vim.tbl_map(function(it)
-      return item.anchored(it, cwd)
-    end, items),
-    opts,
-    on_done
-  )
+  local cwd, parsed = snapshot.cwd(), {}
+  for i, raw in ipairs(items) do
+    local it = item.parse(raw, cwd)
+    if not it.ok then
+      vim.notify("relay: " .. result.describe(it.error), vim.log.levels.ERROR)
+      return on_done and on_done(it)
+    end
+    parsed[i] = it.value
+  end
+  app.send(parsed, opts, on_done)
+end
+
+---Say what your plugin's buffers send: relay asks `source` whenever a selection or buffer is
+---sent or added to the basket, by key, command or Lua. It answers with the item to send, with
+---nil and the reason nothing can be sent, or with nil for a buffer that is not your plugin's.
+---Setting a name again replaces its source; nil removes it. Works before and after setup().
+---@param name string your plugin's, shown in its errors
+---@param source relay.Source?
+function M.set_source(name, source)
+  sources.set(name, source)
 end
 
 ---Mode 1: fill the agent's input; you finish the question there.

@@ -91,21 +91,72 @@ describe("item.location", function()
       local named = item.location({ kind = "ref", path = c.path }, c.cwd)
       local opened = named == "." and c.cwd or named:sub(1, 1) == "/" and named or (c.cwd == "/" and "" or c.cwd) .. "/" .. named
       eq(c.path, opened)
-      eq({ kind = "ref", path = c.path }, item.anchored({ kind = "ref", path = named }, c.cwd))
+      eq({ kind = "ref", path = c.path }, item.parse({ kind = "ref", path = named }, c.cwd).value)
     end)
   end)
 end)
 
-describe("item.anchored", function()
-  it("reads a relative ref from the directory given, keeping its lines", function()
-    eq({ kind = "ref", path = "/r/src/a.ts", range = { first = 1, last = 2 } }, item.anchored({ kind = "ref", path = "src/a.ts", range = { first = 1, last = 2 } }, "/r"))
-    eq("/r/b.ts", item.anchored({ kind = "ref", path = "../b.ts" }, "/r/web").path)
+describe("item.parse", function()
+  it("reads a relative path from the directory given, keeping lines and note", function()
+    eq(
+      { kind = "ref", path = "/r/src/a.ts", range = { first = 1, last = 2 }, note = "PR #1" },
+      item.parse({ kind = "ref", path = "src/a.ts", range = { first = 1, last = 2 }, note = "PR #1" }, "/r").value
+    )
+    eq("/r/b.ts", item.parse({ kind = "ref", path = "../b.ts" }, "/r/web").value.path)
+    eq({ path = "/r/a.ts", unsaved = false }, item.parse({ kind = "text", origin = { path = "a.ts" }, lang = "", text = "x" }, "/r").value.origin)
   end)
 
-  it("keeps an absolute ref and any text as they are", function()
+  it("keeps an absolute ref and a text's origin line as they are", function()
     local abs, text = { kind = "ref", path = "/x/a.ts" }, { kind = "text", origin = "src/a.ts", lang = "", text = "x" }
-    eq(abs, item.anchored(abs, "/r"))
-    eq(text, item.anchored(text, "/r"))
+    eq(abs, item.parse(abs, "/r").value)
+    eq(text, item.parse(text, "/r").value)
+  end)
+
+  it("takes only an item's own fields, with the range in order", function()
+    eq({ kind = "ref", path = "/a", range = { first = 2, last = 5 } }, item.parse({ kind = "ref", path = "/a", range = { first = 5, last = 2, x = 1 }, y = 1 }, "/r").value)
+  end)
+
+  for what, raw in pairs({
+    ["a string"] = "src/a.ts",
+    ["no kind"] = { path = "/a" },
+    ["a ref without a path"] = { kind = "ref" },
+    ["a ref with an empty path"] = { kind = "ref", path = "" },
+    ["a range from line zero"] = { kind = "ref", path = "/a", range = { first = 0, last = 1 } },
+    ["a range that is a number"] = { kind = "ref", path = "/a", range = 3 },
+    ["a note of two lines"] = { kind = "ref", path = "/a", note = "one\ntwo" },
+    ["a blank note"] = { kind = "ref", path = "/a", note = " " },
+    ["a text without an origin"] = { kind = "text", lang = "", text = "x" },
+    ["a text whose origin has no path"] = { kind = "text", origin = {}, lang = "", text = "x" },
+    ["a text without a lang"] = { kind = "text", origin = "o", text = "x" },
+    ["a lang that would end the fence line"] = { kind = "text", origin = "o", lang = "lua\nx", text = "x" },
+    ["a blank text"] = { kind = "text", origin = "o", lang = "", text = "\n " },
+  }) do
+    it("refuses " .. what, function()
+      local r = item.parse(raw, "/r")
+      eq(false, r.ok)
+      eq("bad_item", r.error.kind)
+    end)
+  end
+
+  it("changes nothing in an item it has already read (property)", function()
+    local function pick(rand, list)
+      return list[rand(#list)]
+    end
+    property(300, function(rand)
+      local raw = {
+        kind = pick(rand, { "ref", "text" }),
+        path = pick(rand, { "a.ts", "../b", "/abs/c.ts", "./d/../e" }),
+        origin = pick(rand, { "scratch", { path = "x/y.ts", unsaved = true }, { path = "/z" } }),
+        lang = pick(rand, { "", "lua" }),
+        text = pick(rand, { "x", " two\nlines\n" }),
+        range = rand(2) == 1 and { first = rand(9), last = rand(9) } or nil,
+        note = rand(2) == 1 and "PR #7" or nil,
+      }
+      return raw
+    end, function(raw)
+      local once = item.parse(raw, "/r/web").value
+      eq({ ok = true, value = once }, item.parse(once, "/elsewhere"))
+    end)
   end)
 end)
 

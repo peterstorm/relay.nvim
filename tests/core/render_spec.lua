@@ -46,6 +46,14 @@ describe("render", function()
     eq("1. /r/web/a.ts:1-3\n2. /s/b.ts\n\n3. /r/web/c.ts (unsaved):1-2\n```\nx\n```", render.render(p, nil))
   end)
 
+  it("puts an item's note under its location, before a text's block", function()
+    local noted = { kind = "ref", path = "src/a.ts", range = { first = 1, last = 2 }, note = "PR #7 · head abc" }
+    local block = { kind = "text", origin = "#7:src/b.ts:3", lang = "diff", text = "+x", note = "PR #7" }
+    eq("src/a.ts:1-2\nPR #7 · head abc", render_items({ noted }))
+    eq("#7:src/b.ts:3\nPR #7\n```diff\n+x\n```", render_items({ block }))
+    eq("1. a\n2. b\n\n3. src/a.ts:1-2\nPR #7 · head abc\n\n4. c", render_items({ ref("a"), ref("b"), noted, ref("c") }))
+  end)
+
   it("renders a single line as one number", function()
     eq("src/foo.ts:7", render_items({ ref("src/foo.ts", 7) }))
   end)

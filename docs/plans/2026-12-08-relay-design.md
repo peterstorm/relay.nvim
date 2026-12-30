@@ -18,11 +18,13 @@ terminal; Neovim only delivers.
 | Claude transport | tmux paste (bracketed, verified target) now; a Neovim `:terminal` running Claude is reached with `chansend`. The Claude IDE WebSocket protocol is a later phase, for diffs in Neovim. |
 | Pi transport | A Pi extension (`~/.dotfiles/pi/extensions/nvim-relay`) serving a per-process Unix socket. Pi is reachable from any terminal, not only tmux. |
 | Several matching sessions | Pinned per tab page; a picker on the first send when more than one matches; `:RelayTarget` re-picks from every live session. |
-| Packaging | Standalone plugin. The planned review plugin depends on it and adds annotation; relay knows nothing about reviews. |
+| Packaging | Standalone plugin. A plugin with buffers of its own (lookout.nvim's reviews) sets a *source* for them; relay knows nothing about reviews. |
 
 ## Ubiquitous language
 
 - **Item** — one thing sent: a *ref* (location the agent reads itself) or a *text* (the content inline).
+- **Note** — one line about an item, sent under its location: what neither the file nor the text says.
+- **Source** — another plugin's answer to "what does this buffer send?": an item, a reason nothing can be sent, or nothing when the buffer is not its own.
 - **Payload** — a non-empty list of items, an optional question, a *delivery* (`draft` | `submit`) and an *urgency* (`followUp` | `steer`).
 - **Basket** — items collected for one later payload.
 - **Target** — a live agent session and the transport that reaches it (`tmux`, `nvim-term`, `pi-socket`).
@@ -47,6 +49,7 @@ lua/relay/
 │   └── protocol.lua      Pi wire format: build a request (size-checked), parse a response
 ├── shell/                I/O
 │   ├── snapshot.lua      buffer + selection → Snapshot
+│   ├── sources.lua       the other plugins' sources: Snapshot → Result<Item>, or nil when none knows the buffer
 │   ├── probe.lua         tmux list-panes, registry files, terminal buffers → Probe
 │   ├── tmux.lua          adapter: verify pane, load-buffer, leave any tmux mode, paste-buffer -p, Enter
 │   ├── nvim_term.lua     adapter: bracketed paste via chansend
@@ -65,8 +68,8 @@ an adapter and its entry.
 ## Data flow
 
 ```
-selection ─snapshot→ Snapshot ─item.from_snapshot→ Item ─┬─ basket.add (basket mode)
-                                                          └─ payload.new → Payload
+selection ─snapshot→ Snapshot ─sources, else item.from_snapshot→ Item ─┬─ basket.add (basket mode)
+                                                                        └─ payload.new → Payload
 probe → discover.rank → discover.resolve(pin) ─→ use | pick (ui) | none (error)
 Payload + target.cwd ─render→ text
 payload + text + target → adapters[transport].deliver → Result → notify and the caller;
@@ -86,12 +89,20 @@ local x = 1
 ```
 ````
 
-Refs stack line by line; a text block gets a blank line on either side.
+Refs stack line by line; a text block, or a ref with a note under it, gets a blank line on either
+side.
 
 Items hold absolute paths; the message names a file relative to the target's cwd, and by its
 absolute path outside it or when the cwd is unknown. A target may sit in an ancestor of Neovim's
 cwd, or, pinned by hand, in another worktree, where a path relative to Neovim would name another
 file.
+
+An item from another plugin is parsed once, at the edge (`item.parse`): relative paths are read from
+Neovim's cwd, and a malformed one is an error for the person to see, never a half-rendered message.
+A source is asked synchronously. It speaks for the press that just happened, in the tab it happened
+in; an answer that came later could reach the session of another tab. When it fails nothing is sent,
+because relay's own item would leave out what the plugin had to say (whose words a quote is, which
+commit the lines are from).
 
 One item is not numbered. A text item's fence grows past the longest backtick run in its
 content, so content containing fences cannot break out. A draft ends in a newline so you type

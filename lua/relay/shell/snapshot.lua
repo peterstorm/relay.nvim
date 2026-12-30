@@ -21,11 +21,13 @@ end
 ---@param force_text boolean
 ---@return relay.Snapshot
 local function base(buf, force_text)
+  buf = buf == 0 and vim.api.nvim_get_current_buf() or buf
   local name = vim.api.nvim_buf_get_name(buf)
   local buftype = vim.bo[buf].buftype
   local stat = (name ~= "" and buftype == "") and vim.uv.fs_stat(name) or nil
   local on_disk = stat ~= nil and stat.type == "file"
   return {
+    buf = buf,
     path = name ~= "" and (on_disk and M.real(name) or name) or nil,
     buftype = buftype,
     filetype = vim.bo[buf].filetype,

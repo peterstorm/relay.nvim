@@ -20,6 +20,7 @@ local VIEW_REPLIES = 50 -- replies shown in a tab's view, newest
 ---Everything the orchestrator does to the world.
 ---@class relay.Ports
 ---@field probe fun(config: relay.Config): relay.Probe
+---@field source fun(snap: relay.Snapshot): relay.Result? the Item another plugin sends for its buffer; nil when none knows it
 ---@field adapters table<string, relay.Adapter> keyed by `target.transport`
 ---@field pick_target fun(options: relay.Target[], prompt: string, cb: fun(target: relay.Target?), extras: relay.PickExtras)
 ---@field ask_question fun(presets: string[], allow_none: boolean, cb: fun(answer: relay.Answer))
@@ -218,7 +219,7 @@ function M.new(config, ports, initial)
   ---@param snap relay.Snapshot
   ---@return relay.Item?
   local function item_of(snap)
-    local r = item.from_snapshot(snap)
+    local r = ports.source(snap) or item.from_snapshot(snap)
     if not r.ok then
       notify_err(r.error)
       return nil
