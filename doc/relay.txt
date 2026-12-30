@@ -159,6 +159,9 @@ requiring relay never loads it. |:checkhealth| relay says which it is.
       ui = { picker = "auto" },  -- "telescope" or "native"
     })
 <
+An option relay does not know, or a value it cannot use, is named in one
+warning, and its default is used.
+
 Run |:checkhealth| relay to see what is reachable.
 
 ==============================================================================
@@ -206,6 +209,9 @@ relay.basket()                                                *relay.basket()*
 
 relay.status()                                                *relay.status()*
     "relay N" while the basket holds N items, "" otherwise; for a statusline.
+
+relay.config()                                                *relay.config()*
+    The configuration in use, a copy: setup()'s options over the defaults.
 
 relay.replies()                                              *relay.replies()*
     Every reply heard this session (the newest 500), oldest first. Each is a

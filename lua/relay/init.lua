@@ -3,6 +3,7 @@
 -- (probe, adapters, UI, the tab's pin) wired into the orchestrator in relay.app.
 
 local App = require("relay.app")
+local options = require("relay.core.config")
 local item = require("relay.core.item")
 local result = require("relay.core.result")
 local snapshot = require("relay.shell.snapshot")
@@ -10,36 +11,7 @@ local sources = require("relay.shell.sources")
 
 local M = {}
 
----@class relay.Config
----@field keymaps boolean
----@field prefix string
----@field questions string[] presets offered by ask and flush
----@field claude_commands string[] tmux/process names that mean "Claude is running here"
----@field tmux string[] the tmux command (tests point it at a private server)
----@field submit_delay_ms integer pause between a paste and its Enter
----@field timeout_ms integer how long a Pi session gets to answer
----@field replies relay.RepliesConfig
----@field ui { picker: "auto"|"telescope"|"native" }
-
----@class relay.RepliesConfig
----@field enabled boolean listen for replies at all
----@field auto_open boolean open the view on the first reply after a send (else notify)
----@field layout "right"|"below"|"float"
----@field width number fraction of the screen for layout = "right"
----@field height number fraction of the screen for layout = "below"
----@field keep_days number replies older than this are deleted when Neovim starts
-
-M.defaults = {
-  keymaps = true,
-  prefix = "<leader>a",
-  questions = { "Explain this", "Review this for bugs and design issues", "Quiz me on this" },
-  claude_commands = { "claude", ".claude-wrapped" },
-  tmux = { "tmux" },
-  submit_delay_ms = 120,
-  timeout_ms = 3000,
-  replies = { enabled = true, auto_open = true, layout = "right", width = 0.4, height = 0.35, keep_days = 7 },
-  ui = { picker = "auto" },
-}
+M.defaults = options.defaults
 
 ---Milliseconds since the epoch.
 ---@return integer
@@ -69,7 +41,7 @@ local function wanted_backend(config)
   return "native"
 end
 
----@type relay.Config the config of the live app, for :checkhealth
+---@type relay.Config the config of the live app
 local live_config = vim.deepcopy(M.defaults)
 
 ---The picker ports for `config`. The backend is chosen when the first picker opens, not at
@@ -277,6 +249,12 @@ function M.stray_replies()
   return app.stray(vim.v.servername)
 end
 
+---The configuration in use: setup()'s options over the defaults. A copy.
+---@return relay.Config
+function M.config()
+  return vim.deepcopy(live_config)
+end
+
 ---The picker backend, for :checkhealth: the one in use, else the one the first picker will
 ---choose, and whether it has been chosen yet.
 ---@return "telescope"|"native" backend, boolean chosen
@@ -317,7 +295,7 @@ local function commands()
   cmd("RelayFlush", function(c)
     M.flush(c.args)
   end, { nargs = "*", desc = "relay: send the basket as one message" })
-  cmd("RelayBasket", M.show_basket, { desc = "relay: show the basket in quickfix" })
+  cmd("RelayBasket", M.show_basket, { desc = "relay: show the basket" })
   cmd("RelayBasketDrop", function(c)
     M.drop(tonumber(c.args) or -1)
   end, { nargs = 1, desc = "relay: drop basket item N" })
@@ -414,9 +392,12 @@ local function listen(config)
   })
 end
 
----@param opts relay.Config?
+---@param opts table? any of relay.Config's options
 function M.setup(opts)
-  local config = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), opts or {})
+  local config, problems = options.parse(opts)
+  if #problems > 0 then
+    vim.notify("relay: setup: " .. table.concat(problems, "; ") .. " (the default is used)", vim.log.levels.WARN)
+  end
   local carried = app.replies()
   live_config = config
   app = App.new(config, real_ports(config), app.basket())
