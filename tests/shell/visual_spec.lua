@@ -59,8 +59,9 @@ describe("snapshot.visual (real Visual mode)", function()
   end)
 
   it("sends part of a line of a clean saved file as text, not a line ref", function()
-    local dir = snapshot.real(vim.fn.tempname())
+    local dir = vim.fn.tempname()
     vim.fn.mkdir(dir, "p")
+    dir = snapshot.real(dir) -- once it exists: macOS's temporary directory is a symlink
     vim.fn.writefile(LINES, dir .. "/v.lua")
     vim.cmd.cd(dir)
     vim.cmd.edit(dir .. "/v.lua")
