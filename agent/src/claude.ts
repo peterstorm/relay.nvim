@@ -93,6 +93,7 @@ export const transcriptAnswer = (jsonl: string): string | undefined => {
 			const entry: unknown = JSON.parse(line);
 			return isRecord(entry) && isRecord(entry.message) ? [entry.message] : [];
 		} catch {
+			// unread-failure: a line still being written does not parse, and the others hold the answer
 			return [];
 		}
 	});
@@ -124,10 +125,12 @@ const parentOf = (pid: number): number | undefined => {
 	try {
 		return parsePpid(readFileSync(`/proc/${pid}/stat`, "utf8"));
 	} catch {
+		// unread-failure: without /proc, as on macOS, ps is asked
 		try {
 			const ppid = Number(execFileSync("ps", ["-o", "ppid=", "-p", String(pid)], { encoding: "utf8", timeout: 500 }).trim());
 			return Number.isSafeInteger(ppid) && ppid > 0 ? ppid : undefined;
 		} catch {
+			// unread-failure: a process that is gone has no parent to look at
 			return undefined;
 		}
 	}
@@ -152,9 +155,9 @@ export type Outcome =
 	| Readonly<{ kind: "published" }>
 	| Readonly<{ kind: "failed"; message: string }>;
 
-/** One hook run: everything but reading stdin and exiting. */
-export const handle = (raw: unknown, env: Readonly<Record<string, string | undefined>>, now: number): Outcome => {
-	const parsed = parseHookInput(raw, process.cwd());
+/** One hook run in the session directory `cwd`: everything but reading stdin and exiting. */
+export const handle = (raw: unknown, env: Readonly<Record<string, string | undefined>>, cwd: string, now: number): Outcome => {
+	const parsed = parseHookInput(raw, cwd);
 	if (!parsed.ok) return { kind: "failed", message: parsed.error };
 	const input = parsed.value;
 	if (input === null) return { kind: "skipped", reason: "not an event this hook handles" };

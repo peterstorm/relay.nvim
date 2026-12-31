@@ -3,12 +3,17 @@
 # Outside tmux and Neovim terminals no tab could show the answer, so nothing is started.
 [ -n "${TMUX_PANE:-}${NVIM:-}" ] || exit 0
 
-main="$(dirname "$0")/../src/claude-main.ts"
+main="$(CDPATH='' cd "$(dirname "$0")/../src" && pwd)/claude-main.ts"
+# Bun runs what a bunfig.toml in its directory preloads and loads the .env there, and this
+# directory is the session's repository, which may be a stranger's. So the hook runs in /, and
+# is told where the session is.
+session="$PWD"
+cd /
 if command -v bun >/dev/null 2>&1; then
-  exec bun "$main"
+  exec bun "$main" "$session"
 fi
 # The hook itself always exits 0, so any other status is a Node that cannot run it.
-if command -v node >/dev/null 2>&1 && said="$(node "$main" 2>&1 >/dev/null)"; then
+if command -v node >/dev/null 2>&1 && said="$(node "$main" "$session" 2>&1 >/dev/null)"; then
   [ -z "$said" ] || echo "$said" >&2
   exit 0
 fi

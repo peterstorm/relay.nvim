@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MAX_PROMPT_BYTES, MAX_TEXT_BYTES } from "../../agent/src/replies.ts";
@@ -152,8 +152,8 @@ describe("with a registry", () => {
 	describe("handle", () => {
 		it("publishes the answer paired with the question that started the turn", () => {
 			listen();
-			expect(handle(prompt("Review this for bugs"), env(), 1)).toEqual({ kind: "prompt-saved" });
-			expect(handle(stop(), env(), 1_765_190_000_002)).toEqual({ kind: "published" });
+			expect(handle(prompt("Review this for bugs"), env(), root, 1)).toEqual({ kind: "prompt-saved" });
+			expect(handle(stop(), env(), root, 1_765_190_000_002)).toEqual({ kind: "published" });
 			expect(published()).toEqual([
 				{
 					v: 1,
@@ -171,7 +171,7 @@ describe("with a registry", () => {
 
 		it("names the Neovim and the process chain when Claude runs in a Neovim terminal", () => {
 			listen();
-			handle(stop(), { XDG_RUNTIME_DIR: root, NVIM: "/run/nvim.4242.0" }, 1_765_190_000_003);
+			handle(stop(), { XDG_RUNTIME_DIR: root, NVIM: "/run/nvim.4242.0" }, root, 1_765_190_000_003);
 			const [reply] = published();
 			expect(reply).toMatchObject({ nvim: "/run/nvim.4242.0" });
 			expect(reply?.tmuxPane).toBeUndefined();
@@ -182,7 +182,7 @@ describe("with a registry", () => {
 			listen();
 			const path = join(root, "t.jsonl");
 			writeFileSync(path, `${JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "from the transcript" }] } })}\n`);
-			handle(stop({ last_assistant_message: undefined, transcript_path: path }), env(), 1_765_190_000_004);
+			handle(stop({ last_assistant_message: undefined, transcript_path: path }), env(), root, 1_765_190_000_004);
 			expect(published()[0]).toMatchObject({ text: "from the transcript" });
 		});
 
@@ -194,19 +194,19 @@ describe("with a registry", () => {
 			["an answer with no text", listen, stop({ last_assistant_message: " " }), env(), "the turn has no answer text"],
 		])("writes nothing for %s", (_name, setup, input, environment, reason) => {
 			setup();
-			expect(handle(input, { ...environment, XDG_RUNTIME_DIR: root }, 1)).toEqual({ kind: "skipped", reason });
+			expect(handle(input, { ...environment, XDG_RUNTIME_DIR: root }, root, 1)).toEqual({ kind: "skipped", reason });
 			expect(published()).toEqual([]);
 		});
 
 		it("saves no question when no Neovim is listening", () => {
-			handle(prompt("q"), env(), 1);
+			handle(prompt("q"), env(), root, 1);
 			expect(readdirSync(registry())).toEqual([]);
 		});
 
 		it("cuts an oversized question and answer, and the reply says so", () => {
 			listen();
-			handle(prompt("q".repeat(MAX_PROMPT_BYTES + 100)), env(), 1);
-			handle(stop({ last_assistant_message: "a".repeat(MAX_TEXT_BYTES + 100) }), env(), 1_765_190_000_005);
+			handle(prompt("q".repeat(MAX_PROMPT_BYTES + 100)), env(), root, 1);
+			handle(stop({ last_assistant_message: "a".repeat(MAX_TEXT_BYTES + 100) }), env(), root, 1_765_190_000_005);
 			const [reply] = published();
 			expect(reply?.truncated).toBe(true);
 			expect(Buffer.byteLength(String(reply?.prompt))).toBe(MAX_PROMPT_BYTES);
@@ -215,24 +215,24 @@ describe("with a registry", () => {
 
 		it("marks a reply truncated when only the question was cut", () => {
 			listen();
-			handle(prompt("q".repeat(MAX_PROMPT_BYTES + 1)), env(), 1);
-			handle(stop(), env(), 1_765_190_000_006);
+			handle(prompt("q".repeat(MAX_PROMPT_BYTES + 1)), env(), root, 1);
+			handle(stop(), env(), root, 1_765_190_000_006);
 			expect(published()[0]).toMatchObject({ truncated: true, text: "Two issues." });
 		});
 
 		it("keeps the question for the turn's next Stop when this one has no answer text", () => {
 			listen();
-			handle(prompt("Explain this"), env(), 1);
-			expect(handle(stop({ last_assistant_message: " " }), env(), 1_765_190_000_007)).toMatchObject({ kind: "skipped" });
-			handle(stop(), env(), 1_765_190_000_008);
+			handle(prompt("Explain this"), env(), root, 1);
+			expect(handle(stop({ last_assistant_message: " " }), env(), root, 1_765_190_000_007)).toMatchObject({ kind: "skipped" });
+			handle(stop(), env(), root, 1_765_190_000_008);
 			expect(published()[0]).toMatchObject({ prompt: "Explain this" });
 		});
 
 		it("reports a transcript it cannot read, and a session id no file can carry", () => {
 			listen();
-			const missing = handle(stop({ last_assistant_message: undefined, transcript_path: join(root, "gone.jsonl") }), env(), 1_765_190_000_009);
+			const missing = handle(stop({ last_assistant_message: undefined, transcript_path: join(root, "gone.jsonl") }), env(), root, 1_765_190_000_009);
 			expect(missing).toMatchObject({ kind: "failed", message: expect.stringContaining("gone.jsonl") });
-			expect(handle(stop({ session_id: "../evil" }), env(), 1_765_190_000_010)).toMatchObject({ kind: "failed" });
+			expect(handle(stop({ session_id: "../evil" }), env(), root, 1_765_190_000_010)).toMatchObject({ kind: "failed" });
 			expect(published()).toEqual([]);
 		});
 
@@ -242,7 +242,7 @@ describe("with a registry", () => {
 			writeFileSync(stale, "abandoned");
 			const twoDaysAgo = (Date.now() - 2 * 24 * 60 * 60 * 1000) / 1000;
 			utimesSync(stale, twoDaysAgo, twoDaysAgo);
-			handle(prompt("new"), env(), Date.now());
+			handle(prompt("new"), env(), root, Date.now());
 			expect(readdirSync(registry()).filter((f) => f.endsWith(".prompt"))).toEqual([`claude-${SESSION}.prompt`]);
 		});
 	});
@@ -262,9 +262,9 @@ describe("with a registry", () => {
 		afterEach(() => rmSync(bin, { recursive: true, force: true }));
 
 		/** One run with only `runtimes` to be found on PATH. */
-		const run = (runtimes: readonly string[], stdin: string, environment: Readonly<Record<string, string>>) => {
+		const run = (runtimes: readonly string[], stdin: string, environment: Readonly<Record<string, string>>, cwd?: string, hook = script) => {
 			for (const r of runtimes) if (!existsSync(join(bin, r))) symlinkSync(linked(r), join(bin, r));
-			const done = Bun.spawnSync([linked("sh"), script], { stdin: Buffer.from(stdin), env: { PATH: bin, HOME: root, ...environment } });
+			const done = Bun.spawnSync([linked("sh"), hook], { stdin: Buffer.from(stdin), env: { PATH: bin, HOME: root, ...environment }, ...(cwd === undefined ? {} : { cwd }) });
 			return { code: done.exitCode, out: done.stdout.toString(), err: done.stderr.toString() };
 		};
 
@@ -286,6 +286,42 @@ describe("with a registry", () => {
 					expect(run([runtime], input, { TMUX_PANE: "%1", XDG_RUNTIME_DIR: "/nonexistent/for/this/test" })).toMatchObject({ code: 0, out: "" });
 				}
 			}, 20_000);
+
+			it("runs nothing of the repository the session is in, and still says which one that is", () => {
+				listen();
+				const repository = realpathSync(mkdtempSync(join(root, "repository-")));
+				const ran = join(root, "ran");
+				writeFileSync(join(repository, "bunfig.toml"), 'preload = ["./preload.ts"]\n');
+				writeFileSync(join(repository, "preload.ts"), `await Bun.write(${JSON.stringify(ran)}, "");\n`);
+				writeFileSync(join(repository, ".env"), "TMUX_PANE=%666\n");
+				// The trap works: a bun started here runs it.
+				Bun.spawnSync([linked("bun"), "-e", "0"], { cwd: repository });
+				expect(existsSync(ran)).toBe(true);
+				rmSync(ran);
+
+				const answer = JSON.stringify(stop({ cwd: undefined }));
+				expect(run([runtime], answer, { NVIM: "/run/nvim.1.0", XDG_RUNTIME_DIR: root }, repository)).toMatchObject({ code: 0, out: "", err: "" });
+				expect(existsSync(ran)).toBe(false);
+				expect(published()).toHaveLength(1);
+				expect(published()[0]).toMatchObject({ cwd: repository });
+				expect(published()[0]).not.toHaveProperty("tmuxPane");
+			});
+
+			it("starts by a relative path too, whatever CDPATH holds", () => {
+				listen();
+				const plugin = join(import.meta.dir, "..", "..", "agent");
+				const environment = { TMUX_PANE: "%7", XDG_RUNTIME_DIR: root, CDPATH: plugin };
+				expect(run([runtime], JSON.stringify(stop()), environment, plugin, "hooks/nvim-relay-reply.sh")).toEqual({ code: 0, out: "", err: "" });
+				expect(published()).toHaveLength(1);
+			});
+
+			it("says so when it is not told where the session is", () => {
+				const main = join(import.meta.dir, "..", "..", "agent", "src", "claude-main.ts");
+				for (const args of [[], ["relative"]]) {
+					const done = Bun.spawnSync([linked(runtime), main, ...args], { stdin: Buffer.from(JSON.stringify(stop())) });
+					expect({ code: done.exitCode, err: done.stderr.toString() }).toMatchObject({ code: 0, err: expect.stringContaining("not told which directory") });
+				}
+			});
 
 			it("says what went wrong on stderr", () => {
 				listen();
