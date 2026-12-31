@@ -262,9 +262,9 @@ describe("with a registry", () => {
 		afterEach(() => rmSync(bin, { recursive: true, force: true }));
 
 		/** One run with only `runtimes` to be found on PATH. */
-		const run = (runtimes: readonly string[], stdin: string, environment: Readonly<Record<string, string>>, cwd?: string) => {
+		const run = (runtimes: readonly string[], stdin: string, environment: Readonly<Record<string, string>>, cwd?: string, hook = script) => {
 			for (const r of runtimes) if (!existsSync(join(bin, r))) symlinkSync(linked(r), join(bin, r));
-			const done = Bun.spawnSync([linked("sh"), script], { stdin: Buffer.from(stdin), env: { PATH: bin, HOME: root, ...environment }, ...(cwd === undefined ? {} : { cwd }) });
+			const done = Bun.spawnSync([linked("sh"), hook], { stdin: Buffer.from(stdin), env: { PATH: bin, HOME: root, ...environment }, ...(cwd === undefined ? {} : { cwd }) });
 			return { code: done.exitCode, out: done.stdout.toString(), err: done.stderr.toString() };
 		};
 
@@ -305,6 +305,22 @@ describe("with a registry", () => {
 				expect(published()).toHaveLength(1);
 				expect(published()[0]).toMatchObject({ cwd: repository });
 				expect(published()[0]).not.toHaveProperty("tmuxPane");
+			});
+
+			it("starts by a relative path too, whatever CDPATH holds", () => {
+				listen();
+				const plugin = join(import.meta.dir, "..", "..", "agent");
+				const environment = { TMUX_PANE: "%7", XDG_RUNTIME_DIR: root, CDPATH: plugin };
+				expect(run([runtime], JSON.stringify(stop()), environment, plugin, "hooks/nvim-relay-reply.sh")).toEqual({ code: 0, out: "", err: "" });
+				expect(published()).toHaveLength(1);
+			});
+
+			it("says so when it is not told where the session is", () => {
+				const main = join(import.meta.dir, "..", "..", "agent", "src", "claude-main.ts");
+				for (const args of [[], ["relative"]]) {
+					const done = Bun.spawnSync([linked(runtime), main, ...args], { stdin: Buffer.from(JSON.stringify(stop())) });
+					expect({ code: done.exitCode, err: done.stderr.toString() }).toMatchObject({ code: 0, err: expect.stringContaining("not told which directory") });
+				}
 			});
 
 			it("says what went wrong on stderr", () => {
