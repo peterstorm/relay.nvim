@@ -152,9 +152,9 @@ export type Outcome =
 	| Readonly<{ kind: "published" }>
 	| Readonly<{ kind: "failed"; message: string }>;
 
-/** One hook run: everything but reading stdin and exiting. */
-export const handle = (raw: unknown, env: Readonly<Record<string, string | undefined>>, now: number): Outcome => {
-	const parsed = parseHookInput(raw, process.cwd());
+/** One hook run in the session directory `cwd`: everything but reading stdin and exiting. */
+export const handle = (raw: unknown, env: Readonly<Record<string, string | undefined>>, cwd: string, now: number): Outcome => {
+	const parsed = parseHookInput(raw, cwd);
 	if (!parsed.ok) return { kind: "failed", message: parsed.error };
 	const input = parsed.value;
 	if (input === null) return { kind: "skipped", reason: "not an event this hook handles" };
